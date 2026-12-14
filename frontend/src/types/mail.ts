@@ -27,3 +27,8 @@ export type Mailbox = {
 export type MessageDetail = MailMessage & { body: string }
 
 export type MessageLabels = Pick<MailMessage, 'id' | 'account' | 'label_ids' | 'starred'>
+
+export type ConnectedAccounts = {
+  current: string | null
+  accounts: string[]
+}

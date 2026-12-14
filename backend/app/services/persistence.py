@@ -40,19 +40,14 @@ def clear_account_cache(session: Session, account_id: int) -> None:
     session.execute(delete(CachedMessage).where(CachedMessage.account_id == account_id))
 
 
-def store_account(address: str, tokens: OAuthTokens, replace_others: bool = False) -> None:
-    """Save one account's grant and make it current; other accounts are kept unless replaced."""
+def store_account(address: str, tokens: OAuthTokens) -> None:
+    """Save one account's grant and make it current; other stored accounts are kept."""
     if not address or not tokens.access_token:
         raise OAuthStorageError("Could not save Google OAuth tokens.")
     try:
         initialize_database()
         with SessionLocal.begin() as session:
             account = find_account(session, address)
-            if replace_others:
-                others = select(Account.id).where(Account.email_address != address)
-                session.execute(delete(CachedPage).where(CachedPage.account_id.in_(others)))
-                session.execute(delete(CachedMessage).where(CachedMessage.account_id.in_(others)))
-                session.execute(delete(Account).where(Account.email_address != address))
             if account is None:
                 account = Account(email_address=address)
                 session.add(account)

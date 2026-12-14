@@ -4,11 +4,11 @@ Update this file after every meaningful implementation change.
 
 ## Current Phase
 
-- 13 DB for Multiple Accounts completed; ready for 14 Connect Multiple Accounts.
+- 14 Connect Multiple Accounts completed; ready for 15 Disconnect Account.
 
 ## Current Goal
 
-- Connect multiple accounts (feature 14) on top of the multi-account storage.
+- Disconnect an account (feature 15) on top of multi-account connection.
 
 ## Completed
 
@@ -46,13 +46,14 @@ Update this file after every meaningful implementation change.
 
 **13-multi-account-db:** SQLite now stores several Gmail accounts side by side, each with its own tokens, history cursor, cached messages, and cached pages. Reads without an account use the most recently authorized (current) account, so the single-account API and UI are unchanged. Page, sync, cursor, label, and invalidation writes affect only the named account. Re-authorizing one account clears only its own cache and cursor and keeps its refresh token. An `authorized_at` column is added on startup without losing existing data. The OAuth callback still replaces other accounts until feature 14. All 53 backend tests, frontend lint, and production build passed. Live Gmail verification was not run.
 
+**14-connect-multiple-accounts:** A successful OAuth callback now keeps every previously stored account and makes the newly connected account current; re-authorizing a stored address updates that row in place. Added read-only `GET /api/accounts` (addresses only, current first). The connected sidebar lists all connected accounts, marks the displayed one `Current`, and adds an `Add another account` entry that reuses the login page and OAuth flow. All 57 backend tests, frontend lint, and production build passed. Live Gmail/OAuth verification was not run.
+
 ## In Progress
 
 - None.
 
 ## Next Up
 
-- connect multiple accounts
 - disconnect account
 - account selection
 - unified inbox
@@ -62,9 +63,12 @@ Update this file after every meaningful implementation change.
 
 ## Open Questions
 
-- 13: Until feature 14, a successful OAuth callback still removes other stored accounts (conservative: no change to the user-visible single-account flow). Feature 14 should decide whether connecting a new account keeps the others and which account becomes current.
+- ~~13: Should connecting a new account keep the others, and which account becomes current?~~ Resolved in feature 14: all other accounts are kept and the newly authorized account becomes current.
 - 13: The "current" account is the most recently authorized one. Once account selection exists, should the current account instead be user-chosen and persisted?
 - 13: Gmail calls still use the current account's grant only; per-account Gmail clients are needed before unified inbox or actions on a non-current account.
+- 14: The Google authorization request does not force the account chooser (`prompt=select_account`). If the browser has a single signed-in Google session that already granted access, Google may reuse it, so adding a different account can require signing into it in the browser first. Should the start route add `prompt=select_account`? (Conservative: request unchanged.)
+- 14: Non-current accounts are listed without the include checkbox or Disconnect placeholder, since mail is shown only for the current account. Account selection and feature 15 should decide their controls.
+- 14: If `GET /api/accounts` fails, the sidebar silently shows only the displayed account. Should a list failure be reported to the user?
 
 ## Architecture Decisions
 
@@ -74,4 +78,4 @@ Update this file after every meaningful implementation change.
 ## Session Notes
 
 - The root README documents the current version's local setup, frontend/backend data flow, HTTP API, SQLite tables, cache and sync behavior, and verification commands. The backend README describes first sync and history-based refresh.
-- The React app starts on the original sample mail page. Connect Gmail opens the login page, whose Back button returns to the originating sample or live mail view; Continue with Google navigates to the local FastAPI OAuth start route. On authorization success, the callback redirects home with `gmail=connected` and the frontend loads the latest grant's real Gmail inbox. Direct visits to `/` stay on the sample page even when a database grant exists. The connected page filters INBOX mail by Starred or sidebar labels, supports star and displayed label changes in rows and opened messages, can create or delete Gmail user labels, searches the latest connected account, and paginates up to 50 messages at a time. Requested pages are cached in SQLite and remain unchanged until invalidated by a Gmail action or later synchronization work. While mail reloads, the sidebar retains Important, user labels, and account controls. The Multi Mail title returns the current mail view to Inbox. SQLite can store several accounts (feature 13), but connecting a second account and disconnect are not yet connected. Direct Uvicorn runs use `--no-access-log` so callback authorization codes are not written to request logs.
+- The React app starts on the original sample mail page. Connect Gmail opens the login page, whose Back button returns to the originating sample or live mail view; Continue with Google navigates to the local FastAPI OAuth start route. On authorization success, the callback redirects home with `gmail=connected` and the frontend loads the latest grant's real Gmail inbox. Direct visits to `/` stay on the sample page even when a database grant exists. The connected page filters INBOX mail by Starred or sidebar labels, supports star and displayed label changes in rows and opened messages, can create or delete Gmail user labels, searches the latest connected account, and paginates up to 50 messages at a time. Requested pages are cached in SQLite and remain unchanged until invalidated by a Gmail action or later synchronization work. While mail reloads, the sidebar retains Important, user labels, and account controls. The Multi Mail title returns the current mail view to Inbox. SQLite can store several accounts (feature 13); `Add another account` connects more through OAuth and the newest becomes current (feature 14). Disconnect and switching accounts are not yet available. Direct Uvicorn runs use `--no-access-log` so callback authorization codes are not written to request logs.

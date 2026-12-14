@@ -43,7 +43,7 @@ class DatabaseTests(unittest.TestCase):
             self.assertEqual(row.thread_id, "thread-1")
             self.assertEqual(session.scalar(select(Account)).email_address, "one@example.com")
 
-    def test_cache_miss_fetches_gmail_once_and_account_replacement_clears_cache(self) -> None:
+    def test_cache_miss_fetches_gmail_once_and_new_account_keeps_other_cache(self) -> None:
         persistence.store_account("one@example.com", OAuthTokens("private-access", None))
         with patch("app.services.cached_mailbox.load_local_tokens", return_value=OAuthTokens("private-access", None)):
             with patch("app.services.cached_mailbox.gmail_mailbox", return_value=self.mailbox_result()) as gmail:
@@ -53,12 +53,11 @@ class DatabaseTests(unittest.TestCase):
                 gmail.assert_called_once_with(None, None, None)
                 mailbox("STARRED")
                 self.assertEqual(gmail.call_count, 2)
-        persistence.store_account("two@example.com", OAuthTokens("other-access", None), replace_others=True)
-        self.assertEqual(persistence.stored_account_addresses(), ["two@example.com"])
+        persistence.store_account("two@example.com", OAuthTokens("other-access", None))
+        self.assertEqual(persistence.stored_account_addresses(), ["two@example.com", "one@example.com"])
         self.assertIsNone(persistence.cached_mailbox(None, None, None))
         self.assertEqual(persistence.stored_account()[1].refresh_token, None)
-        with persistence.SessionLocal() as session:
-            self.assertEqual(session.scalars(select(CachedMessage)).all(), [])
+        self.assertIsNotNone(persistence.cached_mailbox(None, None, None, "one@example.com"))
 
     def test_same_account_reauthorization_keeps_existing_refresh_token(self) -> None:
         persistence.store_account("one@example.com", OAuthTokens("old-access", "private-refresh"))

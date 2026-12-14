@@ -10,7 +10,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import SearchHighlight from '@/components/SearchHighlight'
 import { searchHighlightTerms } from '@/lib/searchHighlight'
-import { createGmailLabel, deleteGmailLabel, fetchMailbox, fetchMessage, setMessageLabel, syncMailbox } from '@/services/mailbox'
+import { createGmailLabel, deleteGmailLabel, fetchConnectedAccounts, fetchMailbox, fetchMessage, setMessageLabel, syncMailbox } from '@/services/mailbox'
 import type { Mailbox, MailLabel, MailMessage, MessageDetail, MessageLabels } from '@/types/mail'
 
 import '../App.css'
@@ -65,6 +65,7 @@ function MainMailPage({ onConnect }: { onConnect: () => void }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [bulkPendingCount, setBulkPendingCount] = useState(0)
   const [accountEnabled, setAccountEnabled] = useState(true)
+  const [connectedAccounts, setConnectedAccounts] = useState<string[]>([])
   const [labelsExpanded, setLabelsExpanded] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -84,6 +85,7 @@ function MainMailPage({ onConnect }: { onConnect: () => void }) {
   useEffect(() => { viewKeyRef.current = viewKey }, [viewKey])
 
   const visibleMessages = mailbox && accountEnabled ? mailbox.messages : []
+  const otherAccounts = connectedAccounts.filter((account) => account !== mailbox?.account)
   const highlightTerms = displayedQuery ? searchHighlightTerms(displayedQuery) : []
   const userLabels = mailbox?.labels.filter((label) => label.kind === 'user') ?? []
   const editableLabels = mailbox?.labels.filter((label) => label.modifiable) ?? []
@@ -187,6 +189,15 @@ function MainMailPage({ onConnect }: { onConnect: () => void }) {
       })
     return () => controller.abort()
   }, [folder, activeQuery, page, requestedPageToken, loadRevision])
+
+  useEffect(() => {
+    if (!mailbox?.account) return
+    const controller = new AbortController()
+    fetchConnectedAccounts(controller.signal)
+      .then((result) => { if (!controller.signal.aborted) setConnectedAccounts(result.accounts) })
+      .catch(() => { if (!controller.signal.aborted) setConnectedAccounts([]) })
+    return () => controller.abort()
+  }, [mailbox?.account])
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -445,6 +456,7 @@ function MainMailPage({ onConnect }: { onConnect: () => void }) {
                   />
                   <span title={mailbox.account}>{mailbox.account}</span>
                 </label>
+                <span className="account-current">Current</span>
                 <Button
                   className="disconnect-button"
                   variant="link"
@@ -455,6 +467,16 @@ function MainMailPage({ onConnect }: { onConnect: () => void }) {
                   Disconnect
                 </Button>
               </div>
+            )}
+            {mailbox && otherAccounts.map((account) => (
+              <div className="account-row account-other" key={account}>
+                <span className="connected-account" title={account}>{account}</span>
+              </div>
+            ))}
+            {mailbox && (
+              <Button variant="ghost" size="sm" className="add-account-button" onClick={onConnect}>
+                <Plus aria-hidden="true" size={16} /> Add another account
+              </Button>
             )}
           </div>
         </aside>

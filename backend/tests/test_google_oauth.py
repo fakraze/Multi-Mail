@@ -103,7 +103,7 @@ class GoogleOAuthTests(unittest.TestCase):
         self.assertIn("access_token=True refresh_token=True", recorded.output[0])
         self.assertNotIn("private-code", recorded.output[0])
         self.assertNotIn("private-access", recorded.output[0])
-        save.assert_called_once_with("me@example.com", OAuthTokens("private-access", "private-refresh"), True)
+        save.assert_called_once_with("me@example.com", OAuthTokens("private-access", "private-refresh"))
         sync.assert_called_once_with()
 
 

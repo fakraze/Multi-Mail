@@ -78,7 +78,7 @@ async def callback(
             tokens = await to_thread(exchange_code, code, client_id, client_secret, redirect_uri)
             home_url = frontend_url()
             profile = await to_thread(profile_for_tokens, tokens)
-            await to_thread(store_account, profile.email_address, tokens, True)
+            await to_thread(store_account, profile.email_address, tokens)
             await to_thread(sync_mailbox)
             try:
                 TOKEN_FILE.unlink(missing_ok=True)
