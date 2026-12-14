@@ -11,3 +11,6 @@ __pycache__/
 
 # Windows download markers
 *:Zone.Identifier
+
+# Python virtual environments
+.venv/
