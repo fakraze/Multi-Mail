@@ -63,7 +63,14 @@
 
 - A successful OAuth callback saves the granted address without removing other stored accounts, their tokens, cursors, or caches. The new account becomes current, so the `?gmail=connected` redirect opens its mail and the first sync runs for it. Re-authorizing a stored address updates that row in place (feature 13 rules) and makes it current. The Google authorization request is unchanged.
 - `GET /api/accounts` returns `{current: string | null, accounts: string[]}`: every stored Gmail address, current first, then by most recent authorization. It never returns tokens, cursors, or timestamps. A storage failure returns `500` with `Could not read connected accounts.`
-- The connected sidebar lists all connected addresses. The account whose mail is displayed is marked `Current` and keeps the include checkbox and Disconnect placeholder; other accounts are plain rows until account selection and disconnect exist. `Add another account` opens the existing login page and OAuth flow. If the account list cannot be read, only the displayed account is shown.
+- The connected sidebar lists all connected addresses. The account whose mail is displayed is marked `Current` and keeps the include checkbox; other accounts have no checkbox until account selection exists. Every row has Disconnect (feature 15). `Add another account` opens the existing login page and OAuth flow. If the account list cannot be read, only the displayed account is shown.
+
+### Disconnect account (15-disconnect-account)
+
+- `DELETE /api/accounts/{address}` removes one stored account's row, access and refresh token, history cursor, cached messages, and cached pages in one SQLite transaction; other accounts are untouched. It returns `{disconnected, revoked, current, accounts}` (addresses and a boolean only). An address that is not stored returns `404` `This Gmail account is not connected.` and changes nothing; a storage failure returns `500` `Could not disconnect the Gmail account.` and attempts no revoke.
+- After the local commit, the backend posts the removed refresh token (or the access token when none is stored) to Google's OAuth revoke endpoint on a best-effort basis. Local removal never depends on it; a failed revoke is reported as `revoked: false`. Tokens and Google error bodies are not logged or returned.
+- The current-account rule is unchanged: removing the current account makes the remaining account with the latest `authorized_at` current. With no account left, `current` is `null`.
+- The connected sidebar offers Disconnect on every account row behind a confirmation dialog. After success it replaces the account list from the response. If the displayed account was removed, the page resets to Inbox page 1 of the new current account and reloads it through `GET /api/mailbox`. When the last account is removed, the frontend clears `?gmail=connected` from the address bar and shows the sample page. A failed revoke is reported in a notice that points to the Google Account's third-party connections.
 
 ## Auth and Access Model
 

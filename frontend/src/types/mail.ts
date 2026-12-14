@@ -32,3 +32,8 @@ export type ConnectedAccounts = {
   current: string | null
   accounts: string[]
 }
+
+export type DisconnectedAccount = ConnectedAccounts & {
+  disconnected: string
+  revoked: boolean
+}

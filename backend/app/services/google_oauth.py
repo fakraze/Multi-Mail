@@ -8,6 +8,7 @@ from urllib.request import Request, urlopen
 
 AUTHORIZATION_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
+REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.modify"
 DEFAULT_REDIRECT_URI = "http://127.0.0.1:8000/auth/google/callback"
 DEFAULT_FRONTEND_URL = "http://localhost:5173/"
@@ -135,3 +136,18 @@ def exchange_code(code: str, client_id: str, client_secret: str, redirect_uri: s
         access_token=tokens["access_token"],
         refresh_token=refresh_token if isinstance(refresh_token, str) and refresh_token else None,
     )
+
+
+def revoke_token(token: str) -> bool:
+    """Ask Google to revoke a grant; True only when Google confirms. Never raises for network errors."""
+    request = Request(
+        REVOKE_URL,
+        data=urlencode({"token": token}).encode("ascii"),
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=10) as response:
+            return 200 <= response.status < 300
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError):
+        return False

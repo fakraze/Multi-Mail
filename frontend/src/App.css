@@ -217,6 +217,11 @@
   padding-left: 24px;
 }
 
+.account-other .connected-account {
+  min-width: 0;
+  flex: 1;
+}
+
 .account-current {
   flex-shrink: 0;
   color: var(--text-muted);

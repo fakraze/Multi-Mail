@@ -70,6 +70,23 @@ def stored_account(address: str | None = None) -> tuple[str, OAuthTokens] | None
         return account.email_address, OAuthTokens(account.access_token, account.refresh_token)
 
 
+def remove_account(address: str) -> OAuthTokens | None:
+    """Delete one account with its tokens, cursor, messages, and pages in one transaction.
+
+    Returns the removed tokens so the grant can be revoked, or None when the address is not stored.
+    Other accounts are untouched.
+    """
+    initialize_database()
+    with SessionLocal.begin() as session:
+        account = session.scalar(select(Account).where(Account.email_address == address))
+        if account is None:
+            return None
+        tokens = OAuthTokens(account.access_token, account.refresh_token)
+        clear_account_cache(session, account.id)
+        session.delete(account)
+        return tokens
+
+
 def stored_account_addresses() -> list[str]:
     """Stored Gmail addresses, current account first."""
     initialize_database()

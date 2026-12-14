@@ -11,6 +11,7 @@ Multi Mail 是在本機執行的 Gmail 郵件介面。前端使用 React、TypeS
 - 使用 Gmail 查詢語法搜尋郵件，開啟郵件並閱讀純文字內容。
 - 對 Inbox 郵件加星號、取消星號，以及新增或移除 Important 或使用者標籤；操作完成後向 Gmail 讀回確認。
 - 建立或刪除 Gmail 使用者標籤。
+- 中斷連線任一已連線帳號：刪除本機 token 與快取，並盡力向 Google 撤銷授權。
 - 將已請求的郵件列表頁面快取到本機 SQLite。
 
 ## 專案結構
@@ -67,6 +68,7 @@ Multi Mail 是在本機執行的 Gmail 郵件介面。前端使用 React、TypeS
 | `GET /auth/google/start` | 無 | 重新導向 Google；設定短效、HTTP-only、SameSite=Lax 的 state cookie |
 | `GET /auth/google/callback` | Google 提供的 `code`、`state`，或 `error` | 成功時 `303` 導回前端 `?gmail=connected`；失敗時回傳不含 token 的 HTML 錯誤頁 |
 | `GET /api/accounts` | 無 | `200 {"current": string \| null, "accounts": string[]}`，只含 Gmail 地址 |
+| `DELETE /api/accounts/{address}` | URL 編碼的 Gmail 地址 | `200 {"disconnected": string, "revoked": boolean, "current": string \| null, "accounts": string[]}` |
 | `GET /api/mailbox` | 可選 `label_id`、`q`、`page_token` | `200 Mailbox` |
 | `POST /api/mailbox/sync` | 可選 `label_id`、`q`、`page_token` | `204`，同步目前頁面與 Gmail history cursor |
 | `GET /api/messages/{message_id}` | Gmail message ID | `200 MessageDetail` |
@@ -77,6 +79,10 @@ Multi Mail 是在本機執行的 Gmail 郵件介面。前端使用 React、TypeS
 ### `GET /api/accounts`
 
 回傳所有已連線的 Gmail 地址，目前帳號（最近一次授權的帳號）排在第一位，例如 `{"current":"two@example.com","accounts":["two@example.com","one@example.com"]}`。沒有帳號時為 `{"current":null,"accounts":[]}`。回應不含 token、同步游標或時間戳記；讀取 SQLite 失敗時回傳 `500`。
+
+### `DELETE /api/accounts/{address}`
+
+中斷連線一個帳號，例如 `DELETE /api/accounts/one%40example.com`。後端在同一個 SQLite 交易中刪除該帳號的 token、同步游標、郵件摘要與頁面快取，其他帳號不受影響；提交後再盡力向 Google 撤銷授權（有 refresh token 時撤銷 refresh token）。撤銷失敗不影響本機刪除，回應中的 `revoked` 為 `false`。中斷目前帳號後，最近一次授權的其餘帳號成為目前帳號；沒有帳號時 `current` 為 `null`，前端回到範例頁。未連線的地址回傳 `404`，SQLite 失敗回傳 `500` 且不撤銷。回應不含 token。
 
 ### `GET /api/mailbox`
 

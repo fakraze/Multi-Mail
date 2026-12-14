@@ -10,7 +10,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import SearchHighlight from '@/components/SearchHighlight'
 import { searchHighlightTerms } from '@/lib/searchHighlight'
-import { createGmailLabel, deleteGmailLabel, fetchConnectedAccounts, fetchMailbox, fetchMessage, setMessageLabel, syncMailbox } from '@/services/mailbox'
+import { createGmailLabel, deleteGmailLabel, disconnectAccount, fetchConnectedAccounts, fetchMailbox, fetchMessage, setMessageLabel, syncMailbox } from '@/services/mailbox'
 import type { Mailbox, MailLabel, MailMessage, MessageDetail, MessageLabels } from '@/types/mail'
 
 import '../App.css'
@@ -43,7 +43,9 @@ function applyPendingLabels(base: MessageLabels, pending: PendingLabelChange[]):
   return { ...base, label_ids: [...labelIds], starred: labelIds.has('STARRED') }
 }
 
-function MainMailPage({ onConnect }: { onConnect: () => void }) {
+type Notice = { title: string; description: string }
+
+function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void; onAllDisconnected: () => void }) {
   const [mailbox, setMailbox] = useState<Mailbox | null>(null)
   const [message, setMessage] = useState<MessageDetail | null>(null)
   const [folder, setFolder] = useState('INBOX')
@@ -67,7 +69,11 @@ function MainMailPage({ onConnect }: { onConnect: () => void }) {
   const [accountEnabled, setAccountEnabled] = useState(true)
   const [connectedAccounts, setConnectedAccounts] = useState<string[]>([])
   const [labelsExpanded, setLabelsExpanded] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const [leaveAfterNotice, setLeaveAfterNotice] = useState(false)
+  const [disconnectTarget, setDisconnectTarget] = useState<string | null>(null)
+  const [disconnecting, setDisconnecting] = useState(false)
+  const [disconnectError, setDisconnectError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [messageLoading, setMessageLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -369,6 +375,55 @@ function MainMailPage({ onConnect }: { onConnect: () => void }) {
     }
   }
 
+  async function confirmDisconnect() {
+    if (!mailbox || !disconnectTarget || disconnecting) return
+    setDisconnecting(true)
+    setDisconnectError(null)
+    try {
+      const result = await disconnectAccount(disconnectTarget)
+      setDisconnectTarget(null)
+      setConnectedAccounts(result.accounts)
+      const revokeNotice: Notice | null = result.revoked ? null : {
+        title: `Disconnected ${result.disconnected}`,
+        description: 'The account was removed from Multi Mail, but Google access could not be revoked. ' +
+          'You can remove Multi Mail from the third-party connections in that Google Account.',
+      }
+      if (result.current === null) {
+        if (revokeNotice) {
+          setLeaveAfterNotice(true)
+          setNotice(revokeNotice)
+        } else {
+          onAllDisconnected()
+        }
+        return
+      }
+      if (revokeNotice) setNotice(revokeNotice)
+      if (result.current !== mailbox.account) {
+        // The displayed account was removed: open the new current account's Inbox.
+        folderRef.current = 'INBOX'
+        setFolder('INBOX')
+        setActiveQuery(null)
+        setSearchText('')
+        setAccountEnabled(true)
+        reload()
+      }
+    } catch (cause) {
+      setDisconnectError(cause instanceof Error ? cause.message : 'Could not disconnect the Gmail account.')
+    } finally {
+      setDisconnecting(false)
+    }
+  }
+
+  function openDisconnect(account: string) {
+    setDisconnectError(null)
+    setDisconnectTarget(account)
+  }
+
+  function closeNotice() {
+    setNotice(null)
+    if (leaveAfterNotice) onAllDisconnected()
+  }
+
   async function openMessage(messageId: string) {
     setMessageLoading(true)
     setError(null)
@@ -462,7 +517,7 @@ function MainMailPage({ onConnect }: { onConnect: () => void }) {
                   variant="link"
                   size="sm"
                   aria-label={`Disconnect ${mailbox.account}`}
-                  onClick={() => setNotice(`Disconnect ${mailbox.account}`)}
+                  onClick={() => openDisconnect(mailbox.account)}
                 >
                   Disconnect
                 </Button>
@@ -471,6 +526,10 @@ function MainMailPage({ onConnect }: { onConnect: () => void }) {
             {mailbox && otherAccounts.map((account) => (
               <div className="account-row account-other" key={account}>
                 <span className="connected-account" title={account}>{account}</span>
+                <Button className="disconnect-button" variant="link" size="sm"
+                  aria-label={`Disconnect ${account}`} onClick={() => openDisconnect(account)}>
+                  Disconnect
+                </Button>
               </div>
             ))}
             {mailbox && (
@@ -654,12 +713,32 @@ function MainMailPage({ onConnect }: { onConnect: () => void }) {
         </section>
       </section>
 
-      <Dialog open={notice !== null} onOpenChange={(open) => !open && setNotice(null)}>
+      <Dialog open={notice !== null} onOpenChange={(open) => !open && closeNotice()}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{notice}</DialogTitle>
-            <DialogDescription>This action is not connected to Gmail yet. No Gmail data was changed.</DialogDescription>
+            <DialogTitle>{notice?.title}</DialogTitle>
+            <DialogDescription>{notice?.description}</DialogDescription>
           </DialogHeader>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={disconnectTarget !== null}
+        onOpenChange={(open) => !open && !disconnecting && setDisconnectTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Disconnect {disconnectTarget}?</DialogTitle>
+            <DialogDescription>
+              Multi Mail removes this account's saved Google access and cached mail from this computer and asks
+              Google to revoke its access. Gmail messages and labels are not changed.
+            </DialogDescription>
+          </DialogHeader>
+          {disconnectError && <p className="error-message" role="alert">{disconnectError}</p>}
+          <div className="label-delete-actions">
+            <Button variant="outline" disabled={disconnecting} onClick={() => setDisconnectTarget(null)}>Cancel</Button>
+            <Button variant="outline" className="label-delete-confirm" disabled={disconnecting}
+              onClick={() => void confirmDisconnect()}>
+              {disconnecting ? 'Disconnecting…' : 'Disconnect'}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
       <Dialog open={labelTarget !== null} onOpenChange={(open) => !open && setLabelTarget(null)}>

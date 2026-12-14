@@ -17,8 +17,15 @@ function App() {
     setPage('login')
   }
 
+  function leaveLivePage() {
+    // No account remains: drop the connected marker so a reload also opens the sample page.
+    window.history.replaceState(null, '', window.location.pathname)
+    setReturnPage('sample')
+    setPage('sample')
+  }
+
   if (page === 'login') return <LoginPage onBack={() => setPage(returnPage)} />
-  if (page === 'live') return <MainMailPage onConnect={() => openConnect('live')} />
+  if (page === 'live') return <MainMailPage onConnect={() => openConnect('live')} onAllDisconnected={leaveLivePage} />
   return <SampleMailPage onConnect={() => openConnect('sample')} />
 }
 

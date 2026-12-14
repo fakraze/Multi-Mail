@@ -1,4 +1,4 @@
-import type { ConnectedAccounts, Mailbox, MailLabel, MailMessage, MessageDetail, MessageLabels } from '@/types/mail'
+import type { ConnectedAccounts, DisconnectedAccount, Mailbox, MailLabel, MailMessage, MessageDetail, MessageLabels } from '@/types/mail'
 
 const backendBaseUrl = (import.meta.env.VITE_BACKEND_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
 
@@ -109,4 +109,14 @@ export async function fetchConnectedAccounts(signal?: AbortSignal): Promise<Conn
     throw new Error('The mail backend returned invalid account data.')
   }
   return { current: data.current, accounts: data.accounts }
+}
+
+export async function disconnectAccount(account: string): Promise<DisconnectedAccount> {
+  const data = await request(`/api/accounts/${encodeURIComponent(account)}`, undefined, undefined, 'DELETE')
+  if (!isRecord(data) || data.disconnected !== account || typeof data.revoked !== 'boolean' ||
+    !(data.current === null || typeof data.current === 'string') ||
+    !Array.isArray(data.accounts) || !data.accounts.every((item: unknown) => typeof item === 'string')) {
+    throw new Error('The mail backend returned invalid account data.')
+  }
+  return { disconnected: account, revoked: data.revoked, current: data.current, accounts: data.accounts }
 }
