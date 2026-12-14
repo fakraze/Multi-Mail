@@ -51,6 +51,14 @@
 - The user chooses an explicit add or remove operation for one label, including Important. Bulk controls require every selected message to be in INBOX, matching the existing modification route's restriction. A selection containing a search result outside INBOX cannot be modified and is explained in the toolbar.
 - A bulk command queues an optimistic change for every selected message before the first Gmail request completes. The requests then run in the background, one selected message at a time, through the existing per-message action queues. Controls remain interactive; later changes to a message follow its queued bulk change. Other mail remains untouched. A bulk operation retains selected IDs and keeps selected rows visible even when an updated star or label no longer matches the current filter; a later navigation or refresh reloads Gmail's current page membership. Individual failures are reconciled using the existing queue behavior and reported after the run.
 
+### Multi-account storage (13-multi-account-db)
+
+- SQLite can hold several Gmail accounts side by side. Each `accounts` row has a unique address, its own access and optional refresh token, its own `history_id` cursor, and a nullable `authorized_at` UTC timestamp. Cached messages are keyed by (account, Gmail message ID) and cached pages by (account, page cache key), so identical IDs or keys under two accounts never collide.
+- The **current account** is the row with the latest `authorized_at`; rows without a value rank last, then by highest row ID. Reads that name no account (`GET /api/mailbox`, sync, Gmail calls through the latest grant) use the current account, so the existing single-account API and UI are unchanged.
+- Writes that belong to a Gmail address (mailbox page, synced page and cursor, Gmail-confirmed labels, label create/delete invalidation) touch only that address's rows; an address that is not stored fails with the existing "account changed" error and nothing is written.
+- Saving a grant inserts or updates one account and makes it current. Re-authorizing an address keeps its stored refresh token when Google omits one, resets its cursor, and clears only its own pages and messages; a refresh token is never shared between accounts. The OAuth callback still passes `replace_others`, so it leaves exactly one stored account as before; feature 14 changes that call to add accounts.
+- Startup migration adds missing nullable `history_id` and `authorized_at` columns in place. Existing account, token, cursor, message, and page rows are kept; a migrated account without `authorized_at` remains current while it is the only account.
+
 ## Auth and Access Model
 
 - Gmail accounts are connected through Google OAuth 2.0

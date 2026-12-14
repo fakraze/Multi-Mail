@@ -53,15 +53,18 @@ class MailboxApiTests(unittest.TestCase):
     def test_create_label_route_returns_verified_label(self) -> None:
         with patch("app.api.mailbox.create_label", return_value={
             "id": "Label_123", "name": "Work", "kind": "user", "modifiable": True, "deletable": True,
-        }) as service:
+        }) as service, patch("app.api.mailbox.invalidate_mailbox_cache") as invalidate:
             result = asyncio.run(add_label(CreateLabel(account="me@example.com", name="Work")))
         self.assertEqual(result.id, "Label_123")
         service.assert_called_once_with("Work", "me@example.com")
+        invalidate.assert_called_once_with("me@example.com")
 
     def test_delete_label_route_checks_account_scope(self) -> None:
-        with patch("app.api.mailbox.delete_label") as service:
+        with patch("app.api.mailbox.delete_label") as service, \
+             patch("app.api.mailbox.invalidate_mailbox_cache") as invalidate:
             asyncio.run(remove_label("Label_123", "me@example.com"))
         service.assert_called_once_with("Label_123", "me@example.com")
+        invalidate.assert_called_once_with("me@example.com")
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ class Account(Base):
     access_token: Mapped[str] = mapped_column(Text, nullable=False)
     refresh_token: Mapped[str | None] = mapped_column(Text)
     history_id: Mapped[str | None] = mapped_column(String)
+    authorized_at: Mapped[str | None] = mapped_column(String)
     messages: Mapped[list["CachedMessage"]] = relationship(cascade="all, delete-orphan")
     pages: Mapped[list["CachedPage"]] = relationship(cascade="all, delete-orphan")
 
@@ -68,9 +69,18 @@ def initialize_database() -> None:
         os.chmod(DATABASE_FILE, 0o600)
     except OSError:
         pass
-    Base.metadata.create_all(engine)
-    if "accounts" in inspect(engine).get_table_names() and "history_id" not in {
-        column["name"] for column in inspect(engine).get_columns("accounts")
-    }:
-        with engine.begin() as connection:
-            connection.exec_driver_sql("ALTER TABLE accounts ADD COLUMN history_id VARCHAR")
+    migrate_schema(engine)
+
+
+ADDED_ACCOUNT_COLUMNS = ("history_id", "authorized_at")
+
+
+def migrate_schema(bind) -> None:
+    """Create missing tables and add nullable account columns from older schemas in place."""
+    Base.metadata.create_all(bind)
+    existing = {column["name"] for column in inspect(bind).get_columns("accounts")}
+    missing = [name for name in ADDED_ACCOUNT_COLUMNS if name not in existing]
+    if missing:
+        with bind.begin() as connection:
+            for name in missing:
+                connection.exec_driver_sql(f"ALTER TABLE accounts ADD COLUMN {name} VARCHAR")

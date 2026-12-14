@@ -15,9 +15,9 @@ from app.services.mail_sync import sync_mailbox
 router = APIRouter(prefix="/api")
 
 
-async def clear_cached_pages() -> None:
+async def clear_cached_pages(account: str) -> None:
     try:
-        await to_thread(invalidate_mailbox_cache)
+        await to_thread(invalidate_mailbox_cache, account)
     except (OSError, SQLAlchemyError) as exc:
         raise HTTPException(status_code=500, detail="Could not update the local mail cache.") from exc
 
@@ -80,7 +80,7 @@ async def add_label(request: CreateLabel) -> MailLabel:
         result = MailLabel.model_validate(await to_thread(create_label, request.name, request.account))
     except GmailAccessError as exc:
         raise api_error(exc) from exc
-    await clear_cached_pages()
+    await clear_cached_pages(request.account)
     return result
 
 
@@ -90,4 +90,4 @@ async def remove_label(label_id: str, account: str = Query()) -> None:
         await to_thread(delete_label, label_id, account)
     except GmailAccessError as exc:
         raise api_error(exc) from exc
-    await clear_cached_pages()
+    await clear_cached_pages(account)

@@ -4,11 +4,11 @@ Update this file after every meaningful implementation change.
 
 ## Current Phase
 
-- 12 Bulk Mail Actions completed; ready for the next feature.
+- 13 DB for Multiple Accounts completed; ready for 14 Connect Multiple Accounts.
 
 ## Current Goal
 
-- Select the next feature unit from the remaining roadmap.
+- Connect multiple accounts (feature 14) on top of the multi-account storage.
 
 ## Completed
 
@@ -44,13 +44,14 @@ Update this file after every meaningful implementation change.
 
 **Current-folder sidebar refresh:** Clicking the currently active Inbox, Starred, Important, or user label now runs the same manual Gmail sync as toolbar Refresh, while keeping the current mail list visible during loading. Frontend lint and production build passed.
 
+**13-multi-account-db:** SQLite now stores several Gmail accounts side by side, each with its own tokens, history cursor, cached messages, and cached pages. Reads without an account use the most recently authorized (current) account, so the single-account API and UI are unchanged. Page, sync, cursor, label, and invalidation writes affect only the named account. Re-authorizing one account clears only its own cache and cursor and keeps its refresh token. An `authorized_at` column is added on startup without losing existing data. The OAuth callback still replaces other accounts until feature 14. All 53 backend tests, frontend lint, and production build passed. Live Gmail verification was not run.
+
 ## In Progress
 
 - None.
 
 ## Next Up
 
-- DB for multiple account
 - connect multiple accounts
 - disconnect account
 - account selection
@@ -61,7 +62,9 @@ Update this file after every meaningful implementation change.
 
 ## Open Questions
 
-- None for the completed single-account Gmail search unit; its query and read-only behavior are documented in `architecture.md`.
+- 13: Until feature 14, a successful OAuth callback still removes other stored accounts (conservative: no change to the user-visible single-account flow). Feature 14 should decide whether connecting a new account keeps the others and which account becomes current.
+- 13: The "current" account is the most recently authorized one. Once account selection exists, should the current account instead be user-chosen and persisted?
+- 13: Gmail calls still use the current account's grant only; per-account Gmail clients are needed before unified inbox or actions on a non-current account.
 
 ## Architecture Decisions
 
@@ -71,4 +74,4 @@ Update this file after every meaningful implementation change.
 ## Session Notes
 
 - The root README documents the current version's local setup, frontend/backend data flow, HTTP API, SQLite tables, cache and sync behavior, and verification commands. The backend README describes first sync and history-based refresh.
-- The React app starts on the original sample mail page. Connect Gmail opens the login page, whose Back button returns to the originating sample or live mail view; Continue with Google navigates to the local FastAPI OAuth start route. On authorization success, the callback redirects home with `gmail=connected` and the frontend loads the latest grant's real Gmail inbox. Direct visits to `/` stay on the sample page even when a database grant exists. The connected page filters INBOX mail by Starred or sidebar labels, supports star and displayed label changes in rows and opened messages, can create or delete Gmail user labels, searches the latest connected account, and paginates up to 50 messages at a time. Requested pages are cached in SQLite and remain unchanged until invalidated by a Gmail action or later synchronization work. While mail reloads, the sidebar retains Important, user labels, and account controls. The Multi Mail title returns the current mail view to Inbox. Multi-account storage and disconnect are not yet connected. Direct Uvicorn runs use `--no-access-log` so callback authorization codes are not written to request logs.
+- The React app starts on the original sample mail page. Connect Gmail opens the login page, whose Back button returns to the originating sample or live mail view; Continue with Google navigates to the local FastAPI OAuth start route. On authorization success, the callback redirects home with `gmail=connected` and the frontend loads the latest grant's real Gmail inbox. Direct visits to `/` stay on the sample page even when a database grant exists. The connected page filters INBOX mail by Starred or sidebar labels, supports star and displayed label changes in rows and opened messages, can create or delete Gmail user labels, searches the latest connected account, and paginates up to 50 messages at a time. Requested pages are cached in SQLite and remain unchanged until invalidated by a Gmail action or later synchronization work. While mail reloads, the sidebar retains Important, user labels, and account controls. The Multi Mail title returns the current mail view to Inbox. SQLite can store several accounts (feature 13), but connecting a second account and disconnect are not yet connected. Direct Uvicorn runs use `--no-access-log` so callback authorization codes are not written to request logs.
