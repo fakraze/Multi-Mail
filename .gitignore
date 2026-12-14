@@ -8,3 +8,6 @@ __pycache__/
 /backend/oauth_tokens.json
 /backend/.oauth_tokens-*.tmp
 /backend/mail.db*
+
+# Windows download markers
+*:Zone.Identifier
