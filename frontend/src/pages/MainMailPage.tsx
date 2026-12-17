@@ -91,7 +91,10 @@ function MainMailPage({ onConnect }: { onConnect: () => void }) {
   const allSelected = visibleMessages.length > 0 && visibleMessages.every((item) => selectedIds.includes(item.id))
   const someSelected = visibleMessages.some((item) => selectedIds.includes(item.id))
   const selectedMessages = visibleMessages.filter((item) => selectedIds.includes(item.id))
-  const bulkUnavailable = loading || selectedMessages.some((item) => !item.label_ids.includes('INBOX'))
+  const selectionOutsideInbox = selectedMessages.some((item) => !item.label_ids.includes('INBOX'))
+  const bulkUnavailable = loading || selectionOutsideInbox
+  const showBulkActions = !message && selectedMessages.length > 0
+  const bulkStatus = bulkPendingCount > 0 ? 'Updating…' : selectionOutsideInbox ? 'Only inbox messages can be changed.' : ''
 
   function withLabelOverride<T extends MailMessage>(item: T): T {
     const labels = labelOverrides.current.get(item.id)
@@ -492,7 +495,8 @@ function MainMailPage({ onConnect }: { onConnect: () => void }) {
                 disabled={!accountEnabled}
               />
             </form>
-            {!message && selectedMessages.length > 0 && (
+            {(showBulkActions || bulkStatus) && <span className="sync-status bulk-status" role="status">{bulkStatus}</span>}
+            {showBulkActions && (
               <div className="bulk-actions" aria-label="Bulk mail actions">
                 <span className="bulk-count">{selectedMessages.length} selected</span>
                 <DropdownMenu>
@@ -531,10 +535,6 @@ function MainMailPage({ onConnect }: { onConnect: () => void }) {
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
-            )}
-            {bulkPendingCount > 0 && <span className="sync-status" role="status">Updating selected mail…</span>}
-            {bulkPendingCount === 0 && selectedMessages.some((item) => !item.label_ids.includes('INBOX')) && (
-              <span className="sync-status">Only inbox messages can be changed.</span>
             )}
           </div>
 

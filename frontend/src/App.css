@@ -269,6 +269,13 @@
   font-size: 12px;
 }
 
+/* Sits left of the bulk actions and keeps its width while empty, so the buttons never move. */
+.bulk-status {
+  min-width: 60px;
+  text-align: right;
+  white-space: nowrap;
+}
+
 .toolbar-account {
   overflow: hidden;
   margin-left: auto;
