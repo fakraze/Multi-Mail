@@ -9,24 +9,24 @@ from app.schemas.mailbox import CreateLabel, LabelChange
 class MailboxApiTests(unittest.TestCase):
     def test_sync_route_passes_active_view(self) -> None:
         with patch("app.api.mailbox.sync_mailbox") as service:
-            asyncio.run(sync_mailbox_route("STARRED", None, "next-token"))
-        service.assert_called_once_with("STARRED", None, "next-token")
+            asyncio.run(sync_mailbox_route("STARRED", None, "next-token", "me@example.com"))
+        service.assert_called_once_with("STARRED", None, "next-token", "me@example.com")
 
     def test_filter_is_passed_to_gmail_service(self) -> None:
         with patch("app.api.mailbox.mailbox", return_value={
             "account": "me@example.com", "labels": [], "messages": [],
         }) as service:
-            result = asyncio.run(get_mailbox("STARRED", None, None))
+            result = asyncio.run(get_mailbox("STARRED", None, None, None))
         self.assertEqual(result.messages, [])
-        service.assert_called_once_with("STARRED", None, None)
+        service.assert_called_once_with("STARRED", None, None, None)
 
     def test_search_query_is_passed_to_gmail_service(self) -> None:
         with patch("app.api.mailbox.mailbox", return_value={
             "account": "me@example.com", "labels": [], "messages": [],
         }) as service:
-            result = asyncio.run(get_mailbox(None, "from:alice@example.com", "next-token"))
+            result = asyncio.run(get_mailbox(None, "from:alice@example.com", "next-token", "me@example.com"))
         self.assertEqual(result.messages, [])
-        service.assert_called_once_with(None, "from:alice@example.com", "next-token")
+        service.assert_called_once_with(None, "from:alice@example.com", "next-token", "me@example.com")
 
     def test_star_route_returns_confirmed_labels_and_account_scope(self) -> None:
         with patch("app.api.mailbox.modify_message", return_value={"INBOX", "STARRED"}) as service, \

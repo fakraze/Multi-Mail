@@ -7,7 +7,14 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.services.google_oauth import TOKEN_FILE, TOKEN_URL, OAuthConfigError, OAuthTokens, configuration
+from app.services.google_oauth import (
+    TOKEN_FILE,
+    TOKEN_URL,
+    OAuthConfigError,
+    OAuthStorageError,
+    OAuthTokens,
+    configuration,
+)
 
 PROFILE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/profile"
 
@@ -25,15 +32,18 @@ class GmailProfile:
     email_address: str
 
 
-def load_local_tokens() -> OAuthTokens:
-    from app.services.persistence import store_account, stored_account
+def load_local_tokens(account: str | None = None) -> OAuthTokens:
+    """Return the named account's grant, or the current account's when none is named."""
+    from app.services.persistence import ACCOUNT_CHANGED, store_account, stored_account
 
     try:
-        stored = stored_account()
+        stored = stored_account(account)
     except (OSError, SQLAlchemyError) as exc:
         raise GmailAccessError("Could not read the local OAuth grant.") from exc
     if stored is not None:
         return stored[1]
+    if account is not None:
+        raise GmailAccessError(ACCOUNT_CHANGED)
     try:
         data = json.loads(TOKEN_FILE.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:

@@ -26,7 +26,7 @@ class MailSyncTests(unittest.TestCase):
             with patch("app.services.mail_sync.gmail_mailbox", return_value=self.result) as mailbox:
                 with patch("app.services.mail_sync.store_synced_mailbox") as save:
                     sync_mailbox()
-        mailbox.assert_called_once_with(None, None, None)
+        mailbox.assert_called_once_with(None, None, None, "me@example.com")
         save.assert_called_once_with(None, None, None, self.result, "42")
 
     def test_history_change_refreshes_cached_page(self) -> None:

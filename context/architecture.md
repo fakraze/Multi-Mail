@@ -61,16 +61,24 @@
 
 ### Connect multiple accounts (14-connect-multiple-accounts)
 
-- A successful OAuth callback saves the granted address without removing other stored accounts, their tokens, cursors, or caches. The new account becomes current, so the `?gmail=connected` redirect opens its mail and the first sync runs for it. Re-authorizing a stored address updates that row in place (feature 13 rules) and makes it current. The Google authorization request is unchanged.
+- A successful OAuth callback saves the granted address without removing other stored accounts, their tokens, cursors, or caches. The new account becomes current, so the `?gmail=connected` redirect opens its mail and the first sync runs for it. Re-authorizing a stored address updates that row in place (feature 13 rules) and makes it current. The Google authorization request sends `prompt=select_account`, so Google always shows its account chooser before returning a grant.
 - `GET /api/accounts` returns `{current: string | null, accounts: string[]}`: every stored Gmail address, current first, then by most recent authorization. It never returns tokens, cursors, or timestamps. A storage failure returns `500` with `Could not read connected accounts.`
-- The connected sidebar lists all connected addresses. The account whose mail is displayed is marked `Current` and keeps the include checkbox; other accounts have no checkbox until account selection exists. Every row has Disconnect (feature 15). `Add another account` opens the existing login page and OAuth flow. If the account list cannot be read, only the displayed account is shown.
+- The connected sidebar lists all connected addresses. Every row has an include checkbox (feature 16) and Disconnect (feature 15). `Add another account` opens the existing login page and OAuth flow. If the account list cannot be read, the page shows the error.
 
 ### Disconnect account (15-disconnect-account)
 
 - `DELETE /api/accounts/{address}` removes one stored account's row, access and refresh token, history cursor, cached messages, and cached pages in one SQLite transaction; other accounts are untouched. It returns `{disconnected, revoked, current, accounts}` (addresses and a boolean only). An address that is not stored returns `404` `This Gmail account is not connected.` and changes nothing; a storage failure returns `500` `Could not disconnect the Gmail account.` and attempts no revoke.
 - After the local commit, the backend posts the removed refresh token (or the access token when none is stored) to Google's OAuth revoke endpoint on a best-effort basis. Local removal never depends on it; a failed revoke is reported as `revoked: false`. Tokens and Google error bodies are not logged or returned.
 - The current-account rule is unchanged: removing the current account makes the remaining account with the latest `authorized_at` current. With no account left, `current` is `null`.
-- The connected sidebar offers Disconnect on every account row behind a confirmation dialog. After success it replaces the account list from the response. If the displayed account was removed, the page resets to Inbox page 1 of the new current account and reloads it through `GET /api/mailbox`. When the last account is removed, the frontend clears `?gmail=connected` from the address bar and shows the sample page. A failed revoke is reported in a notice that points to the Google Account's third-party connections.
+- The connected sidebar offers Disconnect on every account row behind a confirmation dialog. After success it replaces the account list from the response. The removed account's mail leaves the page; if no active account remains, the new current account becomes active (feature 16). When the last account is removed, the frontend clears `?gmail=connected` from the address bar and shows the sample page. A failed revoke is reported in a notice that points to the Google Account's third-party connections.
+
+### Account selection (16-account-selection)
+
+- `GET /api/mailbox`, `POST /api/mailbox/sync`, and `GET /api/messages/{message_id}` accept an optional `account` address and then use only that account's grant, history cursor, and cache. Without it they use the current account. Star, label, create-label, and delete-label requests use the grant of the `account` they already carry. An address that is not connected returns `409` without a Gmail call.
+- Which accounts are active is frontend state only: all connected accounts start active on page load, and the choice is neither stored nor sent to the backend. The `current` account in `GET /api/accounts` no longer decides what the page displays, apart from being the fallback after Disconnect leaves no active account.
+- The frontend requests one page per active account and merges them by received time. A merged list shows the newest 50 messages, which one 50-message page per account always contains. Gmail page tokens belong to one account, so paging is available only while one account is shown; paging a merged list is feature 17. Search follows the same rule.
+- Requests for different accounts succeed or fail separately. A failed account is named in the error; after a refresh it keeps the rows it had, and in a newly opened view only the other accounts' rows are shown.
+- Gmail message and label IDs are unique only within one account. The frontend therefore tracks rows, selection, and pending changes by account and message ID. User labels are listed per account, and a user-label view contains only that label's account. Bulk actions on messages from several accounts offer only Important.
 
 ## Auth and Access Model
 
@@ -111,7 +119,7 @@
 
 - `GET /api/mailbox?label_id=...` returns up to 20 newest INBOX messages that also have the requested Gmail label. Omit `label_id` for Inbox; use `STARRED` for Starred, or an ID from the returned sidebar labels. The response includes each message's `label_ids` and each sidebar label's `modifiable` and `deletable` flags. Displayed user and category labels and Important are modifiable; only user labels are deletable.
 - `PATCH /api/messages/{message_id}/labels` accepts `{account, label_id, present}`. The backend verifies the latest authorized Gmail account matches `account`, checks that the message is still in INBOX, permits `STARRED`, user labels, Important, or displayed categories, calls Gmail modify for only that label, and reads the same message back. It returns `{id, account, label_ids, starred}` only after confirmation. Errors are returned without tokens or message content.
-- The connected frontend uses this route for star and label checkboxes, and reads the Gmail-filtered mailbox when Inbox, Starred, or a sidebar label is selected. Only the latest single-account grant is supported; the sample page remains local sample data.
+- The connected frontend uses this route for star and label checkboxes, and reads the Gmail-filtered mailbox when Inbox, Starred, or a sidebar label is selected. Each request uses the grant of the account it names (feature 16); the sample page remains local sample data.
 
 ### Connected-page label creation and category editing (06c-gmail-labels)
 

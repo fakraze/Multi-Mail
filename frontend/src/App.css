@@ -172,6 +172,17 @@
   white-space: nowrap;
 }
 
+.label-account {
+  flex-shrink: 0;
+  max-width: 45%;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .label-empty {
   padding: 8px 12px 8px 44px;
   color: var(--text-muted);
@@ -186,14 +197,6 @@
   display: grid;
   gap: 8px;
   flex-shrink: 0;
-}
-
-.connected-account {
-  overflow: hidden;
-  color: var(--text-muted);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .account-row {
@@ -211,21 +214,6 @@
   gap: 8px;
   color: var(--text-muted);
   font-size: 12px;
-}
-
-.account-other {
-  padding-left: 24px;
-}
-
-.account-other .connected-account {
-  min-width: 0;
-  flex: 1;
-}
-
-.account-current {
-  flex-shrink: 0;
-  color: var(--text-muted);
-  font-size: 11px;
 }
 
 .add-account-button {
@@ -358,6 +346,14 @@
   color: var(--text-primary);
 }
 
+.merged-note {
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-default);
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
 .mail-pagination span {
   min-width: 24px;
   text-align: center;
@@ -469,6 +465,23 @@
 .create-label-form {
   display: grid;
   gap: 12px;
+}
+
+.label-account-choice {
+  display: grid;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.label-account-choice select {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 14px;
 }
 
 .create-label-form [type='submit'] {

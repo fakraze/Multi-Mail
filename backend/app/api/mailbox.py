@@ -33,26 +33,28 @@ def api_error(exc: GmailAccessError) -> HTTPException:
 
 @router.get("/mailbox", response_model=Mailbox)
 async def get_mailbox(label_id: str | None = Query(default=None), q: str | None = Query(default=None),
-                      page_token: str | None = Query(default=None)) -> Mailbox:
+                      page_token: str | None = Query(default=None),
+                      account: str | None = Query(default=None)) -> Mailbox:
     try:
-        return Mailbox.model_validate(await to_thread(mailbox, label_id, q, page_token))
+        return Mailbox.model_validate(await to_thread(mailbox, label_id, q, page_token, account))
     except GmailAccessError as exc:
         raise api_error(exc) from exc
 
 
 @router.post("/mailbox/sync", status_code=204)
 async def sync_mailbox_route(label_id: str | None = Query(default=None), q: str | None = Query(default=None),
-                             page_token: str | None = Query(default=None)) -> None:
+                             page_token: str | None = Query(default=None),
+                             account: str | None = Query(default=None)) -> None:
     try:
-        await to_thread(sync_mailbox, label_id, q, page_token)
+        await to_thread(sync_mailbox, label_id, q, page_token, account)
     except GmailAccessError as exc:
         raise api_error(exc) from exc
 
 
 @router.get("/messages/{message_id}", response_model=MessageDetail)
-async def get_message(message_id: str) -> MessageDetail:
+async def get_message(message_id: str, account: str | None = Query(default=None)) -> MessageDetail:
     try:
-        return MessageDetail.model_validate(await to_thread(read_message, message_id))
+        return MessageDetail.model_validate(await to_thread(read_message, message_id, account))
     except GmailAccessError as exc:
         raise api_error(exc) from exc
 

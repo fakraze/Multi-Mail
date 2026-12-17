@@ -1,4 +1,4 @@
-"""Modify one message in the latest authorized Gmail account and verify it."""
+"""Modify mail in one connected Gmail account and verify it."""
 
 from urllib.parse import quote
 
@@ -39,7 +39,7 @@ def create_label(name: str, expected_account: str) -> dict[str, object]:
     clean_name = name.strip()
     if not clean_name or len(clean_name) > 225 or any(ord(char) < 32 for char in clean_name):
         raise GmailAccessError("Invalid label name.")
-    client = GmailClient()
+    client = GmailClient(expected_account)
     if client.profile_address() != expected_account:
         raise GmailAccessError("The connected Gmail account changed. Refresh the page.")
     existing = client.get_json(LABELS_URL).get("labels", [])
@@ -67,7 +67,7 @@ def create_label(name: str, expected_account: str) -> dict[str, object]:
 def delete_label(label_id: str, expected_account: str) -> None:
     if not MESSAGE_ID.fullmatch(label_id):
         raise GmailAccessError("Invalid label ID.")
-    client = GmailClient()
+    client = GmailClient(expected_account)
     if client.profile_address() != expected_account:
         raise GmailAccessError("The connected Gmail account changed. Refresh the page.")
     labels = client.get_json(LABELS_URL).get("labels", [])
@@ -100,7 +100,7 @@ def modify_message(
     if action in {"star", "unstar"} and label_id is not None:
         raise GmailAccessError("A label ID is only valid for label actions.")
 
-    client = GmailClient()
+    client = GmailClient(expected_account)
     if expected_account is not None and client.profile_address() != expected_account:
         raise GmailAccessError("The connected Gmail account changed. Refresh the page.")
     target_label = "STARRED" if action in {"star", "unstar"} else label_id

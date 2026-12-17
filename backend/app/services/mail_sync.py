@@ -1,4 +1,4 @@
-"""Bounded Gmail history synchronization for the local single-account cache."""
+"""Bounded Gmail history synchronization for one connected account's local cache."""
 
 from threading import Lock
 from urllib.parse import urlencode
@@ -22,16 +22,16 @@ def valid_history_id(value: object) -> str:
 
 
 def sync_mailbox(label: str | None = None, query: str | None = None,
-                 token: str | None = None) -> None:
+                 token: str | None = None, account: str | None = None) -> None:
     if query is not None and (not query.strip() or label is not None):
         raise GmailAccessError("Invalid mailbox search.")
     if token is not None and (not token.strip() or len(token) > 4096):
         raise GmailAccessError("Invalid page token.")
     with sync_lock:
-        load_local_tokens()
+        load_local_tokens(account)
         try:
-            address, cursor, pages = sync_state()
-            client = GmailClient()
+            address, cursor, pages = sync_state(account)
+            client = GmailClient(address)
             if client.profile_address() != address:
                 raise GmailAccessError("The connected Gmail account changed. Refresh the page.")
             if cursor and cache_key(label, query, token) in {
@@ -45,12 +45,12 @@ def sync_mailbox(label: str | None = None, query: str | None = None,
                     if not changed:
                         store_sync_cursor(address, latest)
                         return
-                    result = gmail_mailbox(label, query, token)
+                    result = gmail_mailbox(label, query, token, address)
                     store_synced_mailbox(label, query, token, result, latest)
                     return
             profile = client.get_json(PROFILE_URL)
             latest = valid_history_id(profile.get("historyId"))
-            result = gmail_mailbox(label, query, token)
+            result = gmail_mailbox(label, query, token, address)
             store_synced_mailbox(label, query, token, result, latest)
         except OAuthStorageError as exc:
             raise GmailAccessError(str(exc)) from exc

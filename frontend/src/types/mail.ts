@@ -24,6 +24,18 @@ export type Mailbox = {
   next_page_token: string | null
 }
 
+/** What to list in each active account; a search replaces the label filter. */
+export type MailView = {
+  labelId?: string
+  query?: string
+  pageToken?: string
+}
+
+export type MailboxResults = {
+  loaded: Mailbox[]
+  failures: { account: string; message: string }[]
+}
+
 export type MessageDetail = MailMessage & { body: string }
 
 export type MessageLabels = Pick<MailMessage, 'id' | 'account' | 'label_ids' | 'starred'>

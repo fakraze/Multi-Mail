@@ -50,7 +50,7 @@ class DatabaseTests(unittest.TestCase):
                 first = mailbox()
                 second = mailbox()
                 self.assertEqual(first["messages"], second["messages"])
-                gmail.assert_called_once_with(None, None, None)
+                gmail.assert_called_once_with(None, None, None, None)
                 mailbox("STARRED")
                 self.assertEqual(gmail.call_count, 2)
         persistence.store_account("two@example.com", OAuthTokens("other-access", None))

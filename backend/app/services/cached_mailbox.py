@@ -8,20 +8,20 @@ from sqlalchemy.exc import SQLAlchemyError
 
 
 def mailbox(label: str | None = None, query: str | None = None,
-            token: str | None = None) -> dict[str, object]:
+            token: str | None = None, account: str | None = None) -> dict[str, object]:
     if query is not None and (not query.strip() or label is not None):
         raise GmailAccessError("Invalid mailbox search.")
     if token is not None and (not token.strip() or len(token) > 4096):
         raise GmailAccessError("Invalid page token.")
-    load_local_tokens()
+    load_local_tokens(account)
     try:
-        cached = cached_mailbox(label, query, token)
+        cached = cached_mailbox(label, query, token, account)
     except (OSError, SQLAlchemyError, ValueError) as exc:
         raise GmailAccessError("Could not read the local mail cache.") from exc
     if cached is not None:
         cached["labels"] = with_important_label(cached["labels"])
         return cached
-    result = gmail_mailbox(label, query, token)
+    result = gmail_mailbox(label, query, token, account)
     result["labels"] = with_important_label(result["labels"])
     try:
         store_mailbox(label, query, token, result)

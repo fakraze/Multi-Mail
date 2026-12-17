@@ -1,4 +1,4 @@
-"""Read the latest authorized account's inbox without persisting Gmail data."""
+"""Read one connected account's mail without persisting Gmail data."""
 
 import base64
 import binascii
@@ -115,8 +115,8 @@ def sender_name(payload: object) -> str:
 
 
 class GmailClient:
-    def __init__(self) -> None:
-        tokens = load_local_tokens()
+    def __init__(self, account: str | None = None) -> None:
+        tokens = load_local_tokens(account)
         self.access_token = tokens.access_token
         self.refresh_token = tokens.refresh_token
         self.refreshed = False
@@ -211,14 +211,22 @@ def summary(data: dict[str, object], account: str) -> dict[str, object]:
     }
 
 
+def confirmed_address(client: GmailClient, expected: str | None) -> str:
+    """The address Gmail reports for this grant; it must match the requested account."""
+    address = client.profile_address()
+    if expected is not None and address != expected:
+        raise GmailAccessError("The connected Gmail account changed. Refresh the page.")
+    return address
+
+
 def mailbox(requested_label: str | None = None, search_query: str | None = None,
-            page_token: str | None = None) -> dict[str, object]:
+            page_token: str | None = None, account: str | None = None) -> dict[str, object]:
     if search_query is not None and (not search_query.strip() or requested_label is not None):
         raise GmailAccessError("Invalid mailbox search.")
     if page_token is not None and (not page_token.strip() or len(page_token) > 4096):
         raise GmailAccessError("Invalid page token.")
-    client = GmailClient()
-    account = client.profile_address()
+    client = GmailClient(account)
+    account = confirmed_address(client, account)
     label_response = client.get_json(LABELS_URL)
     raw_labels = label_response.get("labels", [])
     if not isinstance(raw_labels, list):
@@ -273,10 +281,10 @@ def mailbox(requested_label: str | None = None, search_query: str | None = None,
     return {"account": account, "labels": labels, "messages": messages, "next_page_token": next_page_token}
 
 
-def read_message(message_id: str) -> dict[str, object]:
+def read_message(message_id: str, account: str | None = None) -> dict[str, object]:
     if not MESSAGE_ID.fullmatch(message_id):
         raise GmailAccessError("Invalid message ID.")
-    client = GmailClient()
-    account = client.profile_address()
+    client = GmailClient(account)
+    account = confirmed_address(client, account)
     data = client.get_json(f"{GMAIL_URL}/{quote(message_id)}?format=full")
     return {**summary(data, account), "body": body_text(data.get("payload")) or str(data.get("snippet", ""))}

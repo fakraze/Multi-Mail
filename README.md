@@ -60,7 +60,7 @@ Multi Mail 是在本機執行的 Gmail 郵件介面。前端使用 React、TypeS
 
 ## 後端 API 規格
 
-以下路徑以預設後端 origin `http://127.0.0.1:8000` 為基準。郵件 API 的 `account` 欄位是 Gmail 地址，可由 `GET /api/mailbox` 的回應取得。
+以下路徑以預設後端 origin `http://127.0.0.1:8000` 為基準。郵件 API 的 `account` 是 Gmail 地址，可由 `GET /api/accounts` 取得。讀信與同步路由省略 `account` 時使用目前帳號；指定未連線的帳號會回傳 `409`。
 
 | 方法與路徑 | 請求 | 成功回應 |
 | --- | --- | --- |
@@ -69,9 +69,9 @@ Multi Mail 是在本機執行的 Gmail 郵件介面。前端使用 React、TypeS
 | `GET /auth/google/callback` | Google 提供的 `code`、`state`，或 `error` | 成功時 `303` 導回前端 `?gmail=connected`；失敗時回傳不含 token 的 HTML 錯誤頁 |
 | `GET /api/accounts` | 無 | `200 {"current": string \| null, "accounts": string[]}`，只含 Gmail 地址 |
 | `DELETE /api/accounts/{address}` | URL 編碼的 Gmail 地址 | `200 {"disconnected": string, "revoked": boolean, "current": string \| null, "accounts": string[]}` |
-| `GET /api/mailbox` | 可選 `label_id`、`q`、`page_token` | `200 Mailbox` |
-| `POST /api/mailbox/sync` | 可選 `label_id`、`q`、`page_token` | `204`，同步目前頁面與 Gmail history cursor |
-| `GET /api/messages/{message_id}` | Gmail message ID | `200 MessageDetail` |
+| `GET /api/mailbox` | 可選 `account`、`label_id`、`q`、`page_token` | `200 Mailbox` |
+| `POST /api/mailbox/sync` | 可選 `account`、`label_id`、`q`、`page_token` | `204`，同步該帳號的目前頁面與 Gmail history cursor |
+| `GET /api/messages/{message_id}` | Gmail message ID；可選 query `account` | `200 MessageDetail` |
 | `PATCH /api/messages/{message_id}/labels` | JSON `LabelChange`；星號也透過此路由設定 `STARRED` | `200 MessageLabels` |
 | `POST /api/labels` | JSON `CreateLabel` | `200 MailLabel` |
 | `DELETE /api/labels/{label_id}` | 必填 query `account` | `204`，無回應內容 |
@@ -89,7 +89,8 @@ Multi Mail 是在本機執行的 Gmail 郵件介面。前端使用 React、TypeS
 - 不帶 `label_id` 或 `q` 時，讀取 Inbox。
 - `label_id=STARRED`、`label_id=IMPORTANT` 或回應中使用者標籤的 ID，會篩選 Inbox 郵件。
 - `q` 是傳給 Gmail 的搜尋字串；搜尋不加 Inbox 篩選。`q` 與 `label_id` 不可同時使用，也不可傳空白查詢。
-- `page_token` 是上一頁回傳的 `next_page_token`；每頁最多 50 封。沒有下一頁時為 `null`。
+- 每次只回傳一個帳號的郵件；多個帳號的合併與排序由前端處理。
+- `page_token` 是同一帳號上一頁回傳的 `next_page_token`；每頁最多 50 封。沒有下一頁時為 `null`。
 - `labels` 只包含 Important 與使用者標籤。Important 的 `kind` 為 `system`，可加到郵件但不可刪除；使用者標籤的 `kind` 為 `user`，可加到郵件也可刪除。
 
 回應結構：

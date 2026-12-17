@@ -4,11 +4,11 @@ Update this file after every meaningful implementation change.
 
 ## Current Phase
 
-- 15 Disconnect Account completed; ready for account selection.
+- 16 Account Selection completed; ready for the unified inbox.
 
 ## Current Goal
 
-- Account selection on top of connecting and disconnecting several accounts.
+- Unified inbox: page through the merged list of the active accounts.
 
 ## Completed
 
@@ -52,28 +52,33 @@ Update this file after every meaningful implementation change.
 
 **15-disconnect-account:** Added `DELETE /api/accounts/{address}`, which removes one account's tokens, cursor, cached messages, and cached pages in one transaction, then revokes its Google grant on a best-effort basis (a failed revoke still disconnects locally and is reported). Removing the current account makes the next most recently authorized account current; removing the last one returns the frontend to the sample page. Every account row in the connected sidebar now has Disconnect with a confirmation dialog; the account list and mail view refresh afterwards. All 64 backend tests, frontend lint, and production build passed. Live Gmail/OAuth/revoke verification was not run.
 
+**OAuth account chooser:** The Google authorization request now sends `prompt=select_account`, so connecting an account always offers the account chooser instead of reusing the signed-in Google session. All 64 backend tests passed. The live Google page was not checked.
+
+**16-account-selection:** Every connected account has an include checkbox and any number can be active together; all are active on page load. Mail from the active accounts is merged into one list of the newest 50 messages, newest first; one active account keeps its pages. Inbox, Starred, Important, search, refresh, and the one-minute sync cover every active account, and one account's failure does not hide the others. Mailbox, sync, and message reads accept an `account`, and modifications now use that account's grant. User labels are listed per account. All 70 backend tests, seven frontend tests, lint, and production build passed. Checked live with two connected accounts: merging, toggling, paging, label views, search, opening messages, and starring then unstarring one message in each account, with Gmail confirmed and restored. A failing account was simulated in the browser. Creating and deleting labels and disconnecting were not run live.
+
 ## In Progress
 
 - None.
 
 ## Next Up
 
-- account selection
-- unified inbox
-- multi account search
+- unified inbox (paging through the merged list; the newest 50 messages are already merged)
+- multi account search (search already covers the active accounts' newest 50 matches; paging remains)
 - format handling (image, html)
 - thread mail(connect mail to previous mail and change user to all user in the mail)
 
 ## Open Questions
 
 - ~~13: Should connecting a new account keep the others, and which account becomes current?~~ Resolved in feature 14: all other accounts are kept and the newly authorized account becomes current.
-- 13: The "current" account is the most recently authorized one. Once account selection exists, should the current account instead be user-chosen and persisted?
-- 13: Gmail calls still use the current account's grant only; per-account Gmail clients are needed before unified inbox or actions on a non-current account.
-- 14: The Google authorization request does not force the account chooser (`prompt=select_account`). If the browser has a single signed-in Google session that already granted access, Google may reuse it, so adding a different account can require signing into it in the browser first. Should the start route add `prompt=select_account`? (Conservative: request unchanged.)
+- ~~13: Once account selection exists, should the current account instead be user-chosen and persisted?~~ Resolved in feature 16: the active accounts decide what is shown; "current" remains the backend default when a request names no account.
+- ~~13: Gmail calls still use the current account's grant only.~~ Resolved in feature 16: each request uses the grant of the account it names.
+- ~~14: Should the Google authorization request force the account chooser?~~ Resolved: the start route sends `prompt=select_account`.
 - ~~14: Non-current accounts are listed without the include checkbox or Disconnect placeholder. Account selection and feature 15 should decide their controls.~~ Resolved in feature 15 for Disconnect: every row has it. The include checkbox on non-current rows remains for account selection.
-- 14: If `GET /api/accounts` fails, the sidebar silently shows only the displayed account. Should a list failure be reported to the user?
+- ~~14: If `GET /api/accounts` fails, should a list failure be reported to the user?~~ Resolved in feature 16: the page shows the error.
 
-- 15: Disconnect does not trigger a Gmail sync for the new current account; its Inbox loads from cache when present (possibly stale until the next one-minute sync or Refresh). Should switching after disconnect force a sync? (Conservative: no extra Gmail call.)
+- 15: Disconnect does not trigger a Gmail sync for the accounts still shown; their Inbox loads from cache when present (possibly stale until the next one-minute sync or Refresh). Should it force a sync? (Conservative: no extra Gmail call.)
+- 16: Should the account selection be remembered after a page reload? (Conservative: not stored; all accounts are active again.)
+- 16: Should labels with the same name in several accounts be shown as one? (Conservative: listed separately with the account name.)
 - 15: If the account list read fails after a successful removal, the route returns `500` although the account is gone; a retry then returns `404`. Should the route instead return success with an unknown list?
 
 ## Architecture Decisions
@@ -84,4 +89,4 @@ Update this file after every meaningful implementation change.
 ## Session Notes
 
 - The root README documents the current version's local setup, frontend/backend data flow, HTTP API, SQLite tables, cache and sync behavior, and verification commands. The backend README describes first sync and history-based refresh.
-- The React app starts on the original sample mail page. Connect Gmail opens the login page, whose Back button returns to the originating sample or live mail view; Continue with Google navigates to the local FastAPI OAuth start route. On authorization success, the callback redirects home with `gmail=connected` and the frontend loads the latest grant's real Gmail inbox. Direct visits to `/` stay on the sample page even when a database grant exists. The connected page filters INBOX mail by Starred or sidebar labels, supports star and displayed label changes in rows and opened messages, can create or delete Gmail user labels, searches the latest connected account, and paginates up to 50 messages at a time. Requested pages are cached in SQLite and remain unchanged until invalidated by a Gmail action or later synchronization work. While mail reloads, the sidebar retains Important, user labels, and account controls. The Multi Mail title returns the current mail view to Inbox. SQLite can store several accounts (feature 13); `Add another account` connects more through OAuth and the newest becomes current (feature 14). Disconnect removes an account locally and revokes it at Google best-effort (feature 15); switching accounts is not yet available. Direct Uvicorn runs use `--no-access-log` so callback authorization codes are not written to request logs.
+- The React app starts on the original sample mail page. Connect Gmail opens the login page, whose Back button returns to the originating sample or live mail view; Continue with Google navigates to the local FastAPI OAuth start route. On authorization success, the callback redirects home with `gmail=connected` and the frontend loads the connected accounts' real Gmail inboxes. Direct visits to `/` stay on the sample page even when a database grant exists. The connected page filters INBOX mail by Starred or sidebar labels, supports star and displayed label changes in rows and opened messages, can create or delete Gmail user labels, searches the active accounts, and paginates up to 50 messages at a time while one account is shown. Requested pages are cached in SQLite and remain unchanged until invalidated by a Gmail action or later synchronization work. While mail reloads, the sidebar retains Important, user labels, and account controls. The Multi Mail title returns the current mail view to Inbox. SQLite can store several accounts (feature 13); `Add another account` connects more through OAuth and the newest becomes current (feature 14). Disconnect removes an account locally and revokes it at Google best-effort (feature 15); any set of connected accounts can be shown together (feature 16). Direct Uvicorn runs use `--no-access-log` so callback authorization codes are not written to request logs.
