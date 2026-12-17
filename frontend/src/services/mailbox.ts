@@ -1,4 +1,4 @@
-import type { Mailbox, MailLabel, MailMessage, MessageDetail, MessageLabels } from '@/types/mail'
+import type { ConnectedAccounts, DisconnectedAccount, Mailbox, MailLabel, MailMessage, MessageDetail, MessageLabels } from '@/types/mail'
 
 const backendBaseUrl = (import.meta.env.VITE_BACKEND_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
 
@@ -100,4 +100,23 @@ export async function createGmailLabel(account: string, name: string): Promise<M
 
 export async function deleteGmailLabel(account: string, labelId: string): Promise<void> {
   await request(`/api/labels/${encodeURIComponent(labelId)}?account=${encodeURIComponent(account)}`, undefined, undefined, 'DELETE')
+}
+
+export async function fetchConnectedAccounts(signal?: AbortSignal): Promise<ConnectedAccounts> {
+  const data = await request('/api/accounts', signal)
+  if (!isRecord(data) || !(data.current === null || typeof data.current === 'string') ||
+    !Array.isArray(data.accounts) || !data.accounts.every((account: unknown) => typeof account === 'string')) {
+    throw new Error('The mail backend returned invalid account data.')
+  }
+  return { current: data.current, accounts: data.accounts }
+}
+
+export async function disconnectAccount(account: string): Promise<DisconnectedAccount> {
+  const data = await request(`/api/accounts/${encodeURIComponent(account)}`, undefined, undefined, 'DELETE')
+  if (!isRecord(data) || data.disconnected !== account || typeof data.revoked !== 'boolean' ||
+    !(data.current === null || typeof data.current === 'string') ||
+    !Array.isArray(data.accounts) || !data.accounts.every((item: unknown) => typeof item === 'string')) {
+    throw new Error('The mail backend returned invalid account data.')
+  }
+  return { disconnected: account, revoked: data.revoked, current: data.current, accounts: data.accounts }
 }
