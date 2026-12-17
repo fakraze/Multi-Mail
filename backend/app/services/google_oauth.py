@@ -101,6 +101,8 @@ def authorization_url(client_id: str, redirect_uri: str, state: str) -> str:
             "response_type": "code",
             "scope": GMAIL_SCOPE,
             "access_type": "offline",
+            # Always offer the account chooser, so another account can be added.
+            "prompt": "select_account",
             "state": state,
         }
     )

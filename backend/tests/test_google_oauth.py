@@ -34,6 +34,7 @@ class GoogleOAuthTests(unittest.TestCase):
         query = parse_qs(urlsplit(response.headers["location"]).query)
         self.assertEqual(query["client_id"], ["test-id"])
         self.assertEqual(query["access_type"], ["offline"])
+        self.assertEqual(query["prompt"], ["select_account"])
         self.assertEqual(query["state"][0] in response.headers["set-cookie"], True)
         self.assertIn("httponly", response.headers["set-cookie"].lower())
         self.assertNotIn("test-secret", response.headers["location"])
