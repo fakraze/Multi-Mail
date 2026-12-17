@@ -56,6 +56,8 @@ Update this file after every meaningful implementation change.
 
 **16-account-selection:** Every connected account has an include checkbox and any number can be active together; all are active on page load. Mail from the active accounts is merged into one list of the newest 50 messages, newest first; one active account keeps its pages. Inbox, Starred, Important, search, refresh, and the one-minute sync cover every active account, and one account's failure does not hide the others. Mailbox, sync, and message reads accept an `account`, and modifications now use that account's grant. User labels are listed per account. All 70 backend tests, seven frontend tests, lint, and production build passed. Checked live with two connected accounts: merging, toggling, paging, label views, search, opening messages, and starring then unstarring one message in each account, with Gmail confirmed and restored. A failing account was simulated in the browser. Creating and deleting labels and disconnecting were not run live.
 
+**19-format-handling (standalone pieces):** Added HTML body extraction from Gmail payloads (`message_html.py`) and a `MessageBody` component that shows email HTML in a sandboxed frame, with remote images blocked until the user loads them. They are not connected to the API or the mail page yet; the wiring steps and open questions are in `context/feature-specs/19-format-handling.md`. After merging with feature 16, all 82 backend tests, seven frontend tests, lint, and production build passed. Hand-written hostile HTML was checked in headless Chromium; live Gmail mail and other browsers were not.
+
 ## In Progress
 
 - None.
@@ -64,7 +66,7 @@ Update this file after every meaningful implementation change.
 
 - unified inbox (paging through the merged list; the newest 50 messages are already merged)
 - multi account search (search already covers the active accounts' newest 50 matches; paging remains)
-- format handling (image, html)
+- format handling (image, html): connect the finished standalone pieces to the mail page
 - thread mail(connect mail to previous mail and change user to all user in the mail)
 
 ## Open Questions
