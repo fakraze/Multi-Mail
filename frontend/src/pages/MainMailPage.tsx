@@ -11,10 +11,11 @@ import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import SearchHighlight from '@/components/SearchHighlight'
-import { bulkEditableLabels, hasOlderMail, MERGED_LIMIT, mergeNewest, messageKey } from '@/lib/accountMailboxes'
+import { bulkEditableLabels, hasOlderMail, MERGED_LIMIT, mergeLabels, mergeNewest, messageKey } from '@/lib/accountMailboxes'
+import { readHiddenAccounts, saveHiddenAccounts } from '@/lib/hiddenAccounts'
 import { searchHighlightTerms } from '@/lib/searchHighlight'
 import { connectedAddresses, createGmailLabel, deleteGmailLabel, disconnectAccount, fetchMailboxes, fetchMessage, setMessageLabel, syncMailboxes } from '@/services/mailbox'
-import type { Mailbox, MailboxResults, MailLabel, MailMessage, MailView, MessageDetail, MessageLabels } from '@/types/mail'
+import type { Mailbox, MailboxResults, MailLabel, MailMessage, MailRequest, MergedLabel, MessageDetail, MessageLabels } from '@/types/mail'
 
 import '../App.css'
 
@@ -59,19 +60,27 @@ function withLabelOverrides(mailbox: Mailbox, overrides: LabelOverrides): Mailbo
 
 type Notice = { title: string; description: string }
 
-/** `account` is set for user labels, which exist in one Gmail account only. */
-type Folder = { id: string; account: string | null }
-type AccountLabel = { account: string; label: MailLabel }
+/** A user label is opened by name, because its Gmail ID differs in each account. */
+type Folder = { kind: 'system'; id: 'INBOX' | 'STARRED' | 'IMPORTANT' } | { kind: 'user'; name: string }
+type AccountLabels = Record<string, MailLabel[]>
 
-const INBOX: Folder = { id: 'INBOX', account: null }
+const INBOX: Folder = { kind: 'system', id: 'INBOX' }
+const STARRED: Folder = { kind: 'system', id: 'STARRED' }
+const IMPORTANT: Folder = { kind: 'system', id: 'IMPORTANT' }
 
 function sameFolder(a: Folder, b: Folder): boolean {
-  return a.id === b.id && a.account === b.account
+  return a.kind === 'user' ? b.kind === 'user' && a.name === b.name : b.kind === 'system' && a.id === b.id
 }
 
-function accountsInView(folder: Folder, query: string | null, activeAccounts: string[]): string[] {
-  return query === null && folder.account !== null
-    ? activeAccounts.filter((account) => account === folder.account)
+/** The folder's Gmail label ID in one account, or undefined when that account does not have it. */
+function folderLabelId(folder: Folder, account: string, labels: AccountLabels): string | undefined {
+  return folder.kind === 'system' ? folder.id
+    : labels[account]?.find((label) => label.kind === 'user' && label.name === folder.name)?.id
+}
+
+function accountsInView(folder: Folder, query: string | null, activeAccounts: string[], labels: AccountLabels): string[] {
+  return query === null
+    ? activeAccounts.filter((account) => folderLabelId(folder, account, labels) !== undefined)
     : activeAccounts
 }
 
@@ -84,10 +93,9 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
   const [accounts, setAccounts] = useState<string[]>([])
   const [activeAccounts, setActiveAccounts] = useState<string[]>([])
   const [mailboxes, setMailboxes] = useState<Mailbox[]>([])
-  const [accountLabels, setAccountLabels] = useState<Record<string, MailLabel[]>>({})
+  const [accountLabels, setAccountLabels] = useState<AccountLabels>({})
   const [openedMessage, setMessage] = useState<MessageDetail | null>(null)
-  const [folder, setFolder] = useState(INBOX)
-  const folderRef = useRef(folder)
+  const [folder, setFolder] = useState<Folder>(INBOX)
   const [searchText, setSearchText] = useState('')
   const [activeQuery, setActiveQuery] = useState<string | null>(null)
   const [displayedQuery, setDisplayedQuery] = useState<string | null>(null)
@@ -97,7 +105,7 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
   const [newLabelAccount, setNewLabelAccount] = useState('')
   const [createLabelError, setCreateLabelError] = useState<string | null>(null)
   const [creatingLabel, setCreatingLabel] = useState(false)
-  const [deleteTarget, setDeleteTarget] = useState<AccountLabel | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<MergedLabel | null>(null)
   const [deletingLabel, setDeletingLabel] = useState(false)
   const [deleteLabelError, setDeleteLabelError] = useState<string | null>(null)
   const messageQueues = useRef(new Map<string, MessageChangeQueue>())
@@ -121,22 +129,45 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
   const [syncing, setSyncing] = useState(false)
   const [syncCycle, setSyncCycle] = useState(0)
   const syncTask = useRef<Promise<void> | null>(null)
-  const viewAccounts = accountsInView(folder, activeQuery, activeAccounts)
+  const viewAccounts = accountsInView(folder, activeQuery, activeAccounts, accountLabels)
   // Page tokens belong to one account, so a merged list has no further pages.
   const requestedPageToken = viewAccounts.length === 1 ? pageTokens[page - 1] ?? undefined : undefined
   const viewAccountsKey = viewAccounts.join('\n')
-  const viewKey = `${folder.id}:${activeQuery ?? ''}:${page}:${requestedPageToken ?? ''}:${viewAccountsKey}`
+  const viewRequests = viewAccounts.map((account): MailRequest => {
+    const labelId = folderLabelId(folder, account, accountLabels)
+    return {
+      account,
+      labelId: activeQuery !== null || labelId === 'INBOX' ? undefined : labelId,
+      query: activeQuery ?? undefined,
+      pageToken: requestedPageToken,
+    }
+  })
+  const viewRequestsKey = JSON.stringify(viewRequests)
+  const viewKey = `${page}:${viewRequestsKey}`
+  // An account that was hidden since the page loaded has no known labels yet.
+  const unknownLabelsKey = folder.kind === 'user' && activeQuery === null
+    ? activeAccounts.filter((account) => !(account in accountLabels)).join('\n') : ''
   const viewKeyRef = useRef(viewKey)
 
   useEffect(() => { viewKeyRef.current = viewKey }, [viewKey])
+
+  // The open label is gone: deleted, renamed in Gmail, or only in accounts that are now hidden.
+  if (folder.kind === 'user' && activeQuery === null && activeAccounts.length > 0 &&
+      viewAccounts.length === 0 && unknownLabelsKey === '') {
+    setFolder(INBOX)
+    setMessage(null)
+    setSelectedKeys([])
+    setPage(1)
+    setPageTokens([null])
+    setLoading(true)
+  }
 
   const message = openedMessage && activeAccounts.includes(openedMessage.account) ? openedMessage : null
   const displayedMailboxes = mailboxes.filter((mailbox) => activeAccounts.includes(mailbox.account))
   const visibleMessages = mergeNewest(displayedMailboxes)
   const pagedMailbox = viewAccounts.length === 1 && displayedMailboxes.length === 1 ? displayedMailboxes[0] : null
   const highlightTerms = displayedQuery ? searchHighlightTerms(displayedQuery) : []
-  const userLabels: AccountLabel[] = activeAccounts.flatMap((account) => (accountLabels[account] ?? [])
-    .filter((label) => label.kind === 'user').map((label) => ({ account, label })))
+  const userLabels = mergeLabels(activeAccounts, accountLabels).filter((label) => label.kind === 'user')
   const editableLabels = labelTarget ? (accountLabels[labelTarget.account] ?? []).filter((label) => label.modifiable) : []
   const appliedLabels = editableLabels.filter((label) => labelTarget?.label_ids.includes(label.id))
   const allSelected = visibleMessages.length > 0 && visibleMessages.every((item) => selectedKeys.includes(messageKey(item)))
@@ -158,21 +189,14 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
     const update = <T extends MailMessage>(item: T): T => item.id === labels.id && item.account === labels.account
       ? { ...item, label_ids: labels.label_ids, starred: labels.starred }
       : item
+    const folderId = folderLabelId(folder, labels.account, accountLabels)
     setMailboxes((current) => current.map((mailbox) => mailbox.account !== labels.account ? mailbox : {
       ...mailbox,
       messages: mailbox.messages.map(update).filter((item) => !removeFromFilter ||
-        activeQuery !== null || folder.id === 'INBOX' || item.label_ids.includes(folder.id)),
+        activeQuery !== null || folderId === undefined || folderId === 'INBOX' || item.label_ids.includes(folderId)),
     }))
     setMessage((current) => current ? update(current) : null)
     setLabelTarget((current) => current ? update(current) : null)
-  }
-
-  function currentView(): MailView {
-    return {
-      labelId: folder.id === 'INBOX' ? undefined : folder.id,
-      query: activeQuery ?? undefined,
-      pageToken: requestedPageToken,
-    }
   }
 
   function reload() {
@@ -187,16 +211,14 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
 
   /** Apply a new set of connected and active accounts, reloading only when the shown accounts change. */
   function showAccounts(nextAccounts: string[], nextActive: string[]) {
-    const nextFolder = folder.account !== null && !nextActive.includes(folder.account) ? INBOX : folder
-    const nextView = accountsInView(nextFolder, activeQuery, nextActive)
+    const nextView = accountsInView(folder, activeQuery, nextActive, accountLabels)
+    saveHiddenAccounts(nextAccounts.filter((account) => !nextActive.includes(account)))
     setAccounts(nextAccounts)
     setActiveAccounts(nextActive)
     setMailboxes((current) => current.filter((mailbox) => nextAccounts.includes(mailbox.account)))
     setSelectedKeys((current) => current.filter((key) => nextActive.some((account) => key.startsWith(`${account}:`))))
     setMessage((current) => current && nextActive.includes(current.account) ? current : null)
-    if (sameFolder(nextFolder, folder) && nextView.join('\n') === viewAccountsKey) return
-    folderRef.current = nextFolder
-    setFolder(nextFolder)
+    if (nextView.join('\n') === viewAccountsKey) return
     setError(null)
     setPage(1)
     setPageTokens([null])
@@ -220,7 +242,7 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
     const originalView = viewKey
     const originalLabelRevision = labelRevision.current
     const task = (async () => {
-      const { loaded, failures } = await syncMailboxes(viewAccounts, currentView())
+      const { loaded, failures } = await syncMailboxes(viewRequests)
       if (viewKeyRef.current !== originalView) return
       if (labelRevision.current === originalLabelRevision && messageQueues.current.size === 0) labelOverrides.current.clear()
       const refreshed = loaded.map((mailbox) => withLabelOverrides(mailbox, labelOverrides.current))
@@ -250,7 +272,10 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
       .then((addresses) => {
         if (controller.signal.aborted) return
         setAccounts(addresses)
-        setActiveAccounts(addresses)
+        const hidden = readHiddenAccounts()
+        const active = addresses.filter((account) => !hidden.includes(account))
+        setActiveAccounts(active)
+        if (active.length === 0) setLoading(false)
       })
       .catch((cause: unknown) => {
         if (controller.signal.aborted) return
@@ -261,14 +286,10 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
   }, [])
 
   useEffect(() => {
-    if (!viewAccountsKey) return
-    const requested = viewAccountsKey.split('\n')
+    const requested = JSON.parse(viewRequestsKey) as MailRequest[]
+    if (requested.length === 0) return
     const controller = new AbortController()
-    void fetchMailboxes(requested, {
-      labelId: folder.id === 'INBOX' ? undefined : folder.id,
-      query: activeQuery ?? undefined,
-      pageToken: requestedPageToken,
-    }, controller.signal).then(({ loaded, failures }) => {
+    void fetchMailboxes(requested, controller.signal).then(({ loaded, failures }) => {
       if (controller.signal.aborted) return
       if (loaded.length > 0) {
         setMailboxes(loaded.map((mailbox) => withLabelOverrides(mailbox, labelOverrides.current)))
@@ -280,7 +301,21 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
       setLoading(false)
     })
     return () => controller.abort()
-  }, [folder.id, activeQuery, page, requestedPageToken, loadRevision, viewAccountsKey])
+  }, [activeQuery, page, loadRevision, viewRequestsKey])
+
+  useEffect(() => {
+    if (!unknownLabelsKey) return
+    const controller = new AbortController()
+    void fetchMailboxes(unknownLabelsKey.split('\n').map((account) => ({ account })), controller.signal)
+      .then(({ loaded, failures }) => {
+        if (controller.signal.aborted) return
+        storeLabels(loaded)
+        if (failures.length === 0) return
+        setAccountLabels((current) => ({ ...Object.fromEntries(failures.map(({ account }) => [account, []])), ...current }))
+        setError(failureText(failures, true))
+      })
+    return () => controller.abort()
+  }, [unknownLabelsKey])
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -289,14 +324,11 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
     setSelectedKeys([])
     setError(null)
     setLoading(true)
-    if (query === activeQuery && (query !== null || folder.id === 'INBOX')) {
+    if (query === activeQuery && (query !== null || sameFolder(folder, INBOX))) {
       reload()
       return
     }
-    if (query === null) {
-      folderRef.current = INBOX
-      setFolder(INBOX)
-    }
+    if (query === null) setFolder(INBOX)
     setActiveQuery(query)
     setPage(1)
     setPageTokens([null])
@@ -309,7 +341,6 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
       void refreshMail(true)
       return
     }
-    folderRef.current = nextFolder
     setFolder(nextFolder)
     setActiveQuery(null)
     setSearchText('')
@@ -388,11 +419,11 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
     queue.processing = false
   }
 
-  function applyBulkChange(labelId: string, present: boolean) {
+  function applyBulkChange(labelIdFor: (account: string) => string, present: boolean) {
     if (selectedMessages.length === 0 || bulkUnavailable) return
     const targets = [...selectedMessages]
     // Queue every optimistic edit before waiting for any Gmail response.
-    const results = targets.map((item) => changeLabel(item, labelId, present, true, false))
+    const results = targets.map((item) => changeLabel(item, labelIdFor(item.account), present, true, false))
     setBulkPendingCount((count) => count + 1)
     setError(null)
     void (async () => {
@@ -433,28 +464,36 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
     }
   }
 
+  /** Delete the label in every shown account that has it; accounts that fail stay in the dialog. */
   async function confirmDeleteLabel() {
     if (!deleteTarget || deletingLabel) return
-    const { account, label: { id: deletedId } } = deleteTarget
+    setDeletingLabel(true)
+    setDeleteLabelError(null)
+    const failed: Record<string, string> = {}
+    const failures: MailboxResults['failures'] = []
+    for (const [account, deletedId] of Object.entries(deleteTarget.ids)) {
+      try {
+        await deleteGmailLabel(account, deletedId)
+        removeLabel(account, deletedId)
+      } catch (cause) {
+        failed[account] = deletedId
+        failures.push({ account, message: cause instanceof Error ? cause.message : 'Could not delete the Gmail label.' })
+      }
+    }
+    setDeleteTarget(failures.length > 0 ? { ...deleteTarget, ids: failed } : null)
+    setDeleteLabelError(failureText(failures, true))
+    setDeletingLabel(false)
+  }
+
+  function removeLabel(account: string, deletedId: string) {
     const withoutLabel = <T extends MailMessage>(mail: T): T => mail.account === account
       ? { ...mail, label_ids: mail.label_ids.filter((id) => id !== deletedId) }
       : mail
-    setDeletingLabel(true)
-    setDeleteLabelError(null)
-    try {
-      await deleteGmailLabel(account, deletedId)
-      setAccountLabels((current) => ({
-        ...current, [account]: (current[account] ?? []).filter((label) => label.id !== deletedId),
-      }))
-      setMailboxes((current) => current.map((mailbox) => ({ ...mailbox, messages: mailbox.messages.map(withoutLabel) })))
-      setMessage((current) => current && withoutLabel(current))
-      if (sameFolder(folderRef.current, { id: deletedId, account })) selectFolder(INBOX)
-      setDeleteTarget(null)
-    } catch (cause) {
-      setDeleteLabelError(cause instanceof Error ? cause.message : 'Could not delete the Gmail label.')
-    } finally {
-      setDeletingLabel(false)
-    }
+    setAccountLabels((current) => ({
+      ...current, [account]: (current[account] ?? []).filter((label) => label.id !== deletedId),
+    }))
+    setMailboxes((current) => current.map((mailbox) => ({ ...mailbox, messages: mailbox.messages.map(withoutLabel) })))
+    setMessage((current) => current && withoutLabel(current))
   }
 
   async function confirmDisconnect() {
@@ -469,7 +508,9 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
         description: 'The account was removed from Multi Mail, but Google access could not be revoked. ' +
           'You can remove Multi Mail from the third-party connections in that Google Account.',
       }
-      if (result.current === null) {
+      const remaining = result.accounts ?? accounts.filter((account) => account !== result.disconnected)
+      if (remaining.length === 0) {
+        saveHiddenAccounts([])
         if (revokeNotice) {
           setLeaveAfterNotice(true)
           setNotice(revokeNotice)
@@ -479,8 +520,8 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
         return
       }
       if (revokeNotice) setNotice(revokeNotice)
-      const stillActive = activeAccounts.filter((account) => result.accounts.includes(account))
-      showAccounts(result.accounts, stillActive.length > 0 ? stillActive : [result.current])
+      const stillActive = activeAccounts.filter((account) => remaining.includes(account))
+      showAccounts(remaining, stillActive.length > 0 ? stillActive : [result.current ?? remaining[0]])
     } catch (cause) {
       setDisconnectError(cause instanceof Error ? cause.message : 'Could not disconnect the Gmail account.')
     } finally {
@@ -517,14 +558,14 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
           <h1><button type="button" className="mail-home-button" onClick={() => selectFolder(INBOX)}>Multi Mail</button></h1>
           <Button className="connect-button" onClick={onConnect}>Connect Gmail</Button>
           <nav className="mail-navigation" aria-label="Mail folders">
-            <button type="button" className="navigation-item" aria-current={folder.id === 'INBOX' ? 'page' : undefined} onClick={() => selectFolder(INBOX)}>
+            <button type="button" className="navigation-item" aria-current={sameFolder(folder, INBOX) ? 'page' : undefined} onClick={() => selectFolder(INBOX)}>
               <Inbox aria-hidden="true" size={20} /> Inbox
             </button>
-            <button type="button" className="navigation-item" aria-current={folder.id === 'STARRED' ? 'page' : undefined} onClick={() => selectFolder({ id: 'STARRED', account: null })}>
+            <button type="button" className="navigation-item" aria-current={sameFolder(folder, STARRED) ? 'page' : undefined} onClick={() => selectFolder(STARRED)}>
               <Star aria-hidden="true" size={20} /> Starred
             </button>
-            <button type="button" className="navigation-item" aria-current={folder.id === 'IMPORTANT' ? 'page' : undefined}
-              onClick={() => selectFolder({ id: 'IMPORTANT', account: null })}>
+            <button type="button" className="navigation-item" aria-current={sameFolder(folder, IMPORTANT) ? 'page' : undefined}
+              onClick={() => selectFolder(IMPORTANT)}>
               <Tag aria-hidden="true" size={20} /> Important
             </button>
             <div className="label-navigation-heading">
@@ -540,33 +581,38 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
               </button>
               <Button variant="ghost" size="icon" className="label-create-button"
                 aria-label="Create Gmail label" disabled={activeAccounts.length === 0}
-                onClick={() => { setNewLabelName(''); setNewLabelAccount(folder.account ?? activeAccounts[0]); setCreateLabelError(null); setCreateLabelOpen(true) }}>
+                onClick={() => { setNewLabelName(''); setNewLabelAccount(viewAccounts[0] ?? activeAccounts[0]); setCreateLabelError(null); setCreateLabelOpen(true) }}>
                 <Plus aria-hidden="true" size={16} />
               </Button>
             </div>
             {labelsExpanded && (
               <div className="label-navigation" id="mail-labels">
-                {userLabels.map(({ account, label }) => (
-                  <div className="label-row" key={`${account}:${label.id}`}>
-                    <button
-                      type="button"
-                      className="navigation-item label-item"
-                      title={activeAccounts.length > 1 ? `${label.name} (${account})` : label.name}
-                      aria-current={sameFolder(folder, { id: label.id, account }) ? 'page' : undefined}
-                      onClick={() => selectFolder({ id: label.id, account })}
-                    >
-                      <span className="label-name">{label.name}</span>
-                      {activeAccounts.length > 1 && <span className="label-account">{account.split('@', 1)[0]}</span>}
-                    </button>
-                    {label.deletable && (
+                {userLabels.map((label) => {
+                  const owners = Object.keys(label.ids)
+                  return (
+                    <div className="label-row" key={label.name}>
+                      <button
+                        type="button"
+                        className="navigation-item label-item"
+                        title={activeAccounts.length > 1 ? `${label.name} (${owners.join(', ')})` : label.name}
+                        aria-current={sameFolder(folder, { kind: 'user', name: label.name }) ? 'page' : undefined}
+                        onClick={() => selectFolder({ kind: 'user', name: label.name })}
+                      >
+                        <span className="label-name">{label.name}</span>
+                        {activeAccounts.length > 1 && (
+                          <span className="label-account">
+                            {owners.length > 1 ? `${owners.length} accounts` : owners[0].split('@', 1)[0]}
+                          </span>
+                        )}
+                      </button>
                       <Button variant="ghost" size="icon" className="label-delete-button"
-                        aria-label={`Delete label ${label.name} from ${account}`}
-                        onClick={() => { setDeleteLabelError(null); setDeleteTarget({ account, label }) }}>
+                        aria-label={`Delete label ${label.name} from ${owners.join(' and ')}`}
+                        onClick={() => { setDeleteLabelError(null); setDeleteTarget(label) }}>
                         <Trash2 aria-hidden="true" size={16} />
                       </Button>
-                    )}
-                  </div>
-                ))}
+                    </div>
+                  )
+                })}
                 {displayedMailboxes.length > 0 && userLabels.length === 0 && <span className="label-empty">No custom labels</span>}
               </div>
             )}
@@ -620,8 +666,8 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => void applyBulkChange('STARRED', true)}>Star selected</DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => void applyBulkChange('STARRED', false)}>Unstar selected</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void applyBulkChange(() => 'STARRED', true)}>Star selected</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => void applyBulkChange(() => 'STARRED', false)}>Unstar selected</DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
                 <DropdownMenu>
@@ -634,15 +680,15 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
                     <DropdownMenuSub>
                       <DropdownMenuSubTrigger>Add label</DropdownMenuSubTrigger>
                       <DropdownMenuSubContent>
-                        {bulkLabels.map((label) => <DropdownMenuItem key={label.id}
-                          onSelect={() => void applyBulkChange(label.id, true)}>{label.name}</DropdownMenuItem>)}
+                        {bulkLabels.map((label) => <DropdownMenuItem key={label.name}
+                          onSelect={() => void applyBulkChange((account) => label.ids[account], true)}>{label.name}</DropdownMenuItem>)}
                       </DropdownMenuSubContent>
                     </DropdownMenuSub>
                     <DropdownMenuSub>
                       <DropdownMenuSubTrigger>Remove label</DropdownMenuSubTrigger>
                       <DropdownMenuSubContent>
-                        {bulkLabels.map((label) => <DropdownMenuItem key={label.id}
-                          onSelect={() => void applyBulkChange(label.id, false)}>{label.name}</DropdownMenuItem>)}
+                        {bulkLabels.map((label) => <DropdownMenuItem key={label.name}
+                          onSelect={() => void applyBulkChange((account) => label.ids[account], false)}>{label.name}</DropdownMenuItem>)}
                       </DropdownMenuSubContent>
                     </DropdownMenuSub>
                     {bulkLabels.length === 0 && <DropdownMenuItem disabled>No editable labels</DropdownMenuItem>}
@@ -653,7 +699,8 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
           </div>
 
 
-          <ScrollArea className="message-list">
+          {/* A new key starts an opened email at its top instead of at the list's scroll position. */}
+          <ScrollArea key={message ? messageKey(message) : 'list'} className="message-list">
             {loading && mailboxes.length === 0 && <p className="empty-message" role="status">Loading Gmail mail…</p>}
             {error && <p className="empty-message error-message" role="alert">{error}</p>}
             {!loading && accounts.length === 0 && !error && (
@@ -833,9 +880,9 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
       <Dialog open={deleteTarget !== null} onOpenChange={(open) => !open && !deletingLabel && setDeleteTarget(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete label {deleteTarget?.label.name}?</DialogTitle>
+            <DialogTitle>Delete label {deleteTarget?.name}?</DialogTitle>
             <DialogDescription>
-              This removes the label from {deleteTarget?.account} and from every message there that uses it. Messages will not be deleted.
+              This removes the label from {Object.keys(deleteTarget?.ids ?? {}).join(' and ')} and from every message there that uses it. Messages will not be deleted.
             </DialogDescription>
           </DialogHeader>
           {deleteLabelError && <p className="error-message" role="alert">{deleteLabelError}</p>}

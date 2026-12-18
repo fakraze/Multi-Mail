@@ -23,7 +23,7 @@ The HTML extraction and the display component are connected to the mailbox API a
 - Display, `frontend/src/components/MessageBody.tsx` and `MessageBody.css`:
   - props are `html: string | null`, `images: Record<string, string>`, and `text: string`; without HTML, show the text as today
   - replace `cid:` addresses in `src` and `background` with the matching embedded image, shown without `Load images`
-  - show HTML in an `<iframe srcDoc>` with `sandbox="allow-popups allow-popups-to-escape-sandbox"`; never add `allow-scripts`, `allow-same-origin`, `allow-forms`, or `allow-top-navigation`
+  - show HTML in an `<iframe srcDoc>` with `sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"`; never add `allow-scripts`, `allow-forms`, or `allow-top-navigation`
   - put a Content Security Policy before any email markup: `default-src 'none'`, inline styles only, `data:` images only, no form targets, no base URL
   - before display, remove elements the policy does not fully cover (such as `meta`, `link`, `base`, `svg`) and rewrite links
 - Links:
@@ -38,13 +38,14 @@ The HTML extraction and the display component are connected to the mailbox API a
 ## Decisions
 
 - The sandbox and the policy are the security boundary; the clean-up before display only covers link behavior and markup that could contact a server without being an image. No sanitizer library is needed.
-- The frame has no access to the app's origin (`allow-same-origin` is left out), so the app cannot measure the email's height. The frame has a fixed height (`65svh`, at least `320px`) and scrolls inside.
+- The frame is as tall as its email, so there is one scrollbar as in Gmail (decided by the user on 2026-12-18). Measuring the email needs `allow-same-origin`, which gives up origin isolation; scripts remain blocked by both the sandbox and the policy. The frame is measured when content or images arrive and when its width changes.
 - `http` images are not loaded, because an email could otherwise send requests to the local backend (`http://127.0.0.1:8000`) or to devices on the home network.
 
 - Embedded `cid:` images are shown (decided by the user after live campus announcements turned out to contain nothing else). They are part of reading the email, so this does not change that downloading and managing attachments is out of scope.
 
 ## Known Gaps
 
+- An email whose own layout uses `vh` units with extra padding can keep a short scrollbar inside the frame.
 - A `cid:` image used in CSS (`url(cid:...)`) is not shown.
 - Embedded images are loaded again each time the message opens, and the message appears only when they are ready.
 - A message with several HTML parts (for example text split around an attachment) shows only the first, as plain text does today.
@@ -59,7 +60,6 @@ The context files do not define these. The conservative choice in brackets is wh
 - Should there be a remembered choice, such as always loading images from a sender? (No; it would need storage.)
 - Should `http` images load, perhaps by upgrading their address to `https`? (No.)
 - Should `mailto:` links open the computer's mail program? Sending mail is out of scope. (No.)
-- Should the frame grow to the email's full height so only one area scrolls, as `ui-context.md` describes? This needs `allow-same-origin`, still without scripts, which removes one layer of isolation. (Fixed height.)
 - Should the user be able to switch an HTML message to plain text? (No.)
 - Does Gmail always return text parts as UTF-8, whatever charset the part declares? This was not checked against live mail. (UTF-8 first, declared charset second. A 7-bit charset such as `iso-2022-jp` would be misread as UTF-8 if Gmail does not convert it.)
 

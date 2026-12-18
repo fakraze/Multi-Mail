@@ -35,14 +35,14 @@ Let the user choose which connected Gmail accounts are active. Any number of acc
 ## Not in this feature
 
 - Paging through the merged list (unified inbox, feature 17).
-- Merging labels with the same name from different accounts.
-- Remembering the selection after a page reload.
 - Saving the selection in SQLite or sending it to the backend.
 
 ## Open questions
 
-- Should the selection be remembered after a page reload? (Conservative: not stored; all accounts are active again.)
-- Should labels with the same name in several accounts be shown as one? (Conservative: listed separately with the account name.)
+None. Decided by the user on 2026-12-18, replacing the matching tasks above:
+
+- The selection is remembered after a page reload, in the browser only.
+- Labels with the same name in several accounts are shown as one. See `architecture.md`.
 
 ## Check when done
 
