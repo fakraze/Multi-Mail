@@ -194,4 +194,8 @@ python check_gmail_access.py
 ```powershell
 npm run lint
 npm run build
+node --test tests/*.test.mjs
+npm run test:component
 ```
+
+`node --test` 執行純函式測試；`npm run test:component` 以 Vitest 與 jsdom 執行郵件頁的元件測試（`tests/component/`）。元件測試使用記憶體中的假後端，不需啟動後端，也不會連線 Gmail。

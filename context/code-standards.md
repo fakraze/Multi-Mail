@@ -56,6 +56,8 @@
 - Add or update tests when behavior changes.
 - Mock Gmail API calls in unit tests.
 - Add regression tests for bug fixes when practical.
+- Test connected-page behavior in `frontend/tests/component/` through what the user sees, replacing only `fetch`.
+  Test pure frontend helpers in `frontend/tests/*.test.mjs`.
 
 ## File Organization
 
