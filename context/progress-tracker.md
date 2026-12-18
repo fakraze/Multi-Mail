@@ -68,6 +68,8 @@ Update this file after every meaningful implementation change.
 
 **Component tests:** Added `npm run test:component` (Vitest, Testing Library, jsdom), which drives the connected page as a user would against an in-memory backend that replaces `fetch`. Ten tests cover failed star requests, a partly failed bulk star, label changes during a slow refresh, a partly failed merged-label deletion, the remembered account selection, and disconnecting one of two accounts. Each test was seen to fail with the matching page logic removed. Lint, production build, 11 frontend tests, and the ten component tests passed; the production files are unchanged.
 
+**Closing checks (2026-12-19):** With simulated accounts, the 11 paging scenarios passed in Firefox as well as Chromium. In both browsers, disconnecting the last account returned to the sample page and stayed there after a reload, a failed Google revoke showed its notice first, and HTML mail kept its full height, showed embedded images, blocked remote images until `Load images`, and ran no script. Three accounts at once were checked only with simulated accounts; connecting a third real account and Safari were not checked.
+
 ## In Progress
 
 - None.
