@@ -8,7 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.services.gmail_access import GmailAccessError, load_local_tokens
 from app.services.gmail_inbox import GmailClient, mailbox as gmail_mailbox
 from app.services.google_oauth import OAuthStorageError
-from app.services.persistence import cache_key, store_sync_cursor, store_synced_mailbox, sync_state
+from app.services.persistence import cache_key, cache_revision, store_sync_cursor, store_synced_mailbox, sync_state
 
 PROFILE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/profile"
 HISTORY_URL = "https://gmail.googleapis.com/gmail/v1/users/me/history"
@@ -31,6 +31,7 @@ def sync_mailbox(label: str | None = None, query: str | None = None,
         load_local_tokens(account)
         try:
             address, cursor, pages = sync_state(account)
+            revision = cache_revision(address)
             client = GmailClient(address)
             if client.profile_address() != address:
                 raise GmailAccessError("The connected Gmail account changed. Refresh the page.")
@@ -46,12 +47,12 @@ def sync_mailbox(label: str | None = None, query: str | None = None,
                         store_sync_cursor(address, latest)
                         return
                     result = gmail_mailbox(label, query, token, address)
-                    store_synced_mailbox(label, query, token, result, latest)
+                    store_synced_mailbox(label, query, token, result, latest, revision)
                     return
             profile = client.get_json(PROFILE_URL)
             latest = valid_history_id(profile.get("historyId"))
             result = gmail_mailbox(label, query, token, address)
-            store_synced_mailbox(label, query, token, result, latest)
+            store_synced_mailbox(label, query, token, result, latest, revision)
         except OAuthStorageError as exc:
             raise GmailAccessError(str(exc)) from exc
         except (OSError, SQLAlchemyError, ValueError) as exc:

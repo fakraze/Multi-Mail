@@ -11,11 +11,11 @@ import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import SearchHighlight from '@/components/SearchHighlight'
-import { bulkEditableLabels, hasOlderMail, MERGED_LIMIT, mergeLabels, mergeNewest, messageKey } from '@/lib/accountMailboxes'
+import { bulkEditableLabels, hasOlderMail, MERGED_LIMIT, mergeLabels, mergeNewest, messageKey, withLabelEdits } from '@/lib/accountMailboxes'
 import { readHiddenAccounts, saveHiddenAccounts } from '@/lib/hiddenAccounts'
 import { searchHighlightTerms } from '@/lib/searchHighlight'
 import { connectedAddresses, createGmailLabel, deleteGmailLabel, disconnectAccount, fetchMailboxes, fetchMessage, setMessageLabel, syncMailboxes } from '@/services/mailbox'
-import type { Mailbox, MailboxResults, MailLabel, MailMessage, MailRequest, MergedLabel, MessageDetail, MessageLabels } from '@/types/mail'
+import type { LabelEdit, Mailbox, MailboxResults, MailLabel, MailMessage, MailRequest, MergedLabel, MessageDetail, MessageLabels } from '@/types/mail'
 
 import '../App.css'
 
@@ -111,6 +111,7 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
   const messageQueues = useRef(new Map<string, MessageChangeQueue>())
   const labelOverrides = useRef<LabelOverrides>(new Map())
   const labelRevision = useRef(0)
+  const labelEdits = useRef<LabelEdit[]>([])
   const [selectedKeys, setSelectedKeys] = useState<string[]>([])
   const [bulkPendingCount, setBulkPendingCount] = useState(0)
   const [labelsExpanded, setLabelsExpanded] = useState(false)
@@ -179,9 +180,18 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
   const showBulkActions = !message && selectedMessages.length > 0
   const bulkStatus = bulkPendingCount > 0 ? 'Updating…' : selectionOutsideInbox ? 'Only inbox messages can be changed.' : ''
 
-  function storeLabels(loaded: Mailbox[]) {
+  /** Show loaded label lists, keeping labels created or deleted since `editCount` was read at the request's start. */
+  function storeLabels(loaded: Mailbox[], editCount: number) {
+    const newer = labelEdits.current.slice(editCount)
     setAccountLabels((current) => ({
-      ...current, ...Object.fromEntries(loaded.map((mailbox) => [mailbox.account, mailbox.labels])),
+      ...current, ...Object.fromEntries(loaded.map((mailbox) => [mailbox.account, withLabelEdits(mailbox, newer)])),
+    }))
+  }
+
+  function applyLabelEdit(edit: LabelEdit) {
+    labelEdits.current.push(edit)
+    setAccountLabels((current) => ({
+      ...current, [edit.account]: withLabelEdits({ account: edit.account, labels: current[edit.account] ?? [] }, [edit]),
     }))
   }
 
@@ -241,6 +251,7 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
     }
     const originalView = viewKey
     const originalLabelRevision = labelRevision.current
+    const editCount = labelEdits.current.length
     const task = (async () => {
       const { loaded, failures } = await syncMailboxes(viewRequests)
       if (viewKeyRef.current !== originalView) return
@@ -249,7 +260,7 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
       // An account that failed keeps the rows it already had.
       setMailboxes((current) => viewAccounts.flatMap((account) =>
         [...refreshed, ...current].find((mailbox) => mailbox.account === account) ?? []))
-      storeLabels(loaded)
+      storeLabels(loaded, editCount)
       setError(failureText(failures, viewAccounts.length > 1))
     })()
     syncTask.current = task
@@ -289,11 +300,12 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
     const requested = JSON.parse(viewRequestsKey) as MailRequest[]
     if (requested.length === 0) return
     const controller = new AbortController()
+    const editCount = labelEdits.current.length
     void fetchMailboxes(requested, controller.signal).then(({ loaded, failures }) => {
       if (controller.signal.aborted) return
       if (loaded.length > 0) {
         setMailboxes(loaded.map((mailbox) => withLabelOverrides(mailbox, labelOverrides.current)))
-        storeLabels(loaded)
+        storeLabels(loaded, editCount)
         setDisplayedQuery(activeQuery)
         setLoadedPage(page)
       }
@@ -306,10 +318,11 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
   useEffect(() => {
     if (!unknownLabelsKey) return
     const controller = new AbortController()
+    const editCount = labelEdits.current.length
     void fetchMailboxes(unknownLabelsKey.split('\n').map((account) => ({ account })), controller.signal)
       .then(({ loaded, failures }) => {
         if (controller.signal.aborted) return
-        storeLabels(loaded)
+        storeLabels(loaded, editCount)
         if (failures.length === 0) return
         setAccountLabels((current) => ({ ...Object.fromEntries(failures.map(({ account }) => [account, []])), ...current }))
         setError(failureText(failures, true))
@@ -451,10 +464,7 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
     setCreateLabelError(null)
     try {
       const label = await createGmailLabel(account, newLabelName.trim())
-      setAccountLabels((current) => ({
-        ...current,
-        [account]: [...(current[account] ?? []), label].sort((a, b) => a.name.localeCompare(b.name)),
-      }))
+      applyLabelEdit({ account, id: label.id, label })
       setLabelsExpanded(true)
       setCreateLabelOpen(false)
       setNewLabelName('')
@@ -490,9 +500,7 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
     const withoutLabel = <T extends MailMessage>(mail: T): T => mail.account === account
       ? { ...mail, label_ids: mail.label_ids.filter((id) => id !== deletedId) }
       : mail
-    setAccountLabels((current) => ({
-      ...current, [account]: (current[account] ?? []).filter((label) => label.id !== deletedId),
-    }))
+    applyLabelEdit({ account, id: deletedId, label: null })
     setMailboxes((current) => current.map((mailbox) => ({ ...mailbox, messages: mailbox.messages.map(withoutLabel) })))
     setMessage((current) => current && withoutLabel(current))
   }

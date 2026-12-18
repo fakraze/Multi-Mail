@@ -3,7 +3,7 @@
 from app.services.gmail_access import GmailAccessError, load_local_tokens
 from app.services.gmail_inbox import mailbox as gmail_mailbox, with_important_label
 from app.services.google_oauth import OAuthStorageError
-from app.services.persistence import cached_mailbox, store_mailbox
+from app.services.persistence import cache_revision, cached_mailbox, store_mailbox
 from sqlalchemy.exc import SQLAlchemyError
 
 
@@ -15,6 +15,7 @@ def mailbox(label: str | None = None, query: str | None = None,
         raise GmailAccessError("Invalid page token.")
     load_local_tokens(account)
     try:
+        revision = cache_revision(account)
         cached = cached_mailbox(label, query, token, account)
     except (OSError, SQLAlchemyError, ValueError) as exc:
         raise GmailAccessError("Could not read the local mail cache.") from exc
@@ -24,7 +25,7 @@ def mailbox(label: str | None = None, query: str | None = None,
     result = gmail_mailbox(label, query, token, account)
     result["labels"] = with_important_label(result["labels"])
     try:
-        store_mailbox(label, query, token, result)
+        store_mailbox(label, query, token, result, revision)
     except OAuthStorageError as exc:
         raise GmailAccessError(str(exc)) from exc
     except (OSError, SQLAlchemyError, ValueError) as exc:

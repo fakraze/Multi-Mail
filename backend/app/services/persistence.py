@@ -6,6 +6,7 @@ current account: the one authorized most recently.
 
 import json
 from datetime import datetime, timezone
+from threading import Lock
 
 from sqlalchemy import delete, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -15,6 +16,10 @@ from app.models.database import Account, CachedMessage, CachedPage, SessionLocal
 from app.services.google_oauth import OAuthStorageError, OAuthTokens
 
 ACCOUNT_CHANGED = "The connected Gmail account changed. Refresh the page."
+
+# Counts page invalidations per account, so a page read from Gmail before one is not cached after it.
+cache_revisions: dict[str, int] = {}
+cache_lock = Lock()
 
 
 def current_account(session: Session) -> Account | None:
@@ -149,12 +154,35 @@ def save_page(session: Session, account: Account, label: str | None, query: str 
     page.next_page_token = result["next_page_token"]
 
 
+def cache_revision(address: str | None = None) -> int:
+    """Take this before reading Gmail and pass it when storing the page that was read."""
+    if address is None:
+        stored = stored_account()
+        if stored is None:
+            return 0
+        address = stored[0]
+    with cache_lock:
+        return cache_revisions.get(address, 0)
+
+
+def expire_pages(session: Session, account: Account) -> None:
+    """Delete an account's cached pages. The caller holds cache_lock until its transaction ends."""
+    cache_revisions[account.email_address] = cache_revisions.get(account.email_address, 0) + 1
+    session.execute(delete(CachedPage).where(CachedPage.account_id == account.id))
+
+
+def is_outdated(account: Account, revision: int | None) -> bool:
+    return revision is not None and revision != cache_revisions.get(account.email_address, 0)
+
+
 def store_mailbox(label: str | None, query: str | None, token: str | None,
-                  result: dict[str, object]) -> None:
-    """Cache a Gmail page under the account named in the result."""
+                  result: dict[str, object], revision: int | None = None) -> None:
+    """Cache a Gmail page under the account named in the result, unless its pages expired since revision."""
     initialize_database()
-    with SessionLocal.begin() as session:
+    with cache_lock, SessionLocal.begin() as session:
         account = required_account(session, result["account"])
+        if is_outdated(account, revision):
+            return
         save_messages(session, account, result["messages"])
         save_page(session, account, label, query, token, result)
 
@@ -178,11 +206,16 @@ def store_sync_cursor(address: str, history_id: str) -> None:
 
 
 def store_synced_mailbox(label: str | None, query: str | None, token: str | None,
-                         result: dict[str, object], history_id: str) -> None:
-    """Replace one account's cached pages with a synced page and advance its cursor atomically."""
+                         result: dict[str, object], history_id: str, revision: int | None = None) -> None:
+    """Replace one account's cached pages with a synced page and advance its cursor atomically.
+
+    When its pages expired since revision, nothing is stored and the next read fetches Gmail again.
+    """
     initialize_database()
-    with SessionLocal.begin() as session:
+    with cache_lock, SessionLocal.begin() as session:
         account = required_account(session, result["account"])
+        if is_outdated(account, revision):
+            return
         session.execute(delete(CachedPage).where(CachedPage.account_id == account.id))
         save_messages(session, account, result["messages"])
         save_page(session, account, label, query, token, result)
@@ -192,19 +225,19 @@ def store_synced_mailbox(label: str | None, query: str | None, token: str | None
 def invalidate_mailbox_cache(address: str | None = None) -> None:
     """Expire cached pages for one account, or for the current account when none is named."""
     initialize_database()
-    with SessionLocal.begin() as session:
+    with cache_lock, SessionLocal.begin() as session:
         account = find_account(session, address)
         if account is not None:
-            session.execute(delete(CachedPage).where(CachedPage.account_id == account.id))
+            expire_pages(session, account)
 
 
 def store_confirmed_message_labels(address: str, message_id: str, labels: set[str]) -> None:
     """Save Gmail-confirmed labels and expire that account's page membership atomically."""
     initialize_database()
-    with SessionLocal.begin() as session:
+    with cache_lock, SessionLocal.begin() as session:
         account = required_account(session, address)
         row = session.get(CachedMessage, (account.id, message_id))
         if row is not None:
             row.label_ids_json = json.dumps(sorted(labels))
             row.starred = "STARRED" in labels
-        session.execute(delete(CachedPage).where(CachedPage.account_id == account.id))
+        expire_pages(session, account)

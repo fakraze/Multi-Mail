@@ -134,6 +134,36 @@ class DatabaseTests(unittest.TestCase):
         with persistence.SessionLocal() as session:
             self.assertEqual(len(session.scalars(select(CachedMessage)).all()), 1)
 
+    def test_page_read_before_an_invalidation_is_not_cached_after_it(self) -> None:
+        for address in ("one@example.com", "two@example.com"):
+            persistence.store_account(address, OAuthTokens("access", None))
+        changes = {
+            "label list change": lambda: persistence.invalidate_mailbox_cache("one@example.com"),
+            "message change": lambda: persistence.store_confirmed_message_labels("one@example.com", "message-1", {"INBOX"}),
+        }
+        for name, change in changes.items():
+            with self.subTest(name):
+                def read_then_change(*_args):
+                    change()
+                    return self.mailbox_result("one@example.com", "Old")
+
+                with patch("app.services.cached_mailbox.load_local_tokens"), \
+                     patch("app.services.cached_mailbox.gmail_mailbox", side_effect=read_then_change):
+                    mailbox(account="one@example.com")
+                self.assertIsNone(persistence.cached_mailbox(None, None, None, "one@example.com"))
+
+                revision = persistence.cache_revision("one@example.com")
+                other = persistence.cache_revision("two@example.com")
+                change()
+                persistence.store_synced_mailbox(None, None, None, self.mailbox_result("one@example.com"), "9", revision)
+                self.assertEqual(persistence.sync_state("one@example.com")[1:], (None, []))
+                persistence.store_mailbox(None, None, None, self.mailbox_result("two@example.com"), other)
+                self.assertIsNotNone(persistence.cached_mailbox(None, None, None, "two@example.com"))
+
+        persistence.store_mailbox(None, None, None, self.mailbox_result("one@example.com"),
+                                  persistence.cache_revision("one@example.com"))
+        self.assertIsNotNone(persistence.cached_mailbox(None, None, None, "one@example.com"))
+
     def test_write_for_unknown_account_changes_nothing(self) -> None:
         persistence.store_account("one@example.com", OAuthTokens("one-access", None))
         with self.assertRaisesRegex(Exception, "account changed"):

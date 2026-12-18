@@ -24,6 +24,13 @@ export type Mailbox = {
   next_page_token: string | null
 }
 
+/** A label created or deleted on this page; `label` is null when it was deleted. */
+export type LabelEdit = {
+  account: string
+  id: string
+  label: MailLabel | null
+}
+
 /** One label name across accounts. Gmail label IDs differ per account, so `ids` is keyed by account. */
 export type MergedLabel = {
   name: string

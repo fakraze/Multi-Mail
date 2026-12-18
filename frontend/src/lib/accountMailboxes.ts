@@ -1,4 +1,4 @@
-import type { Mailbox, MailLabel, MailMessage, MergedLabel } from '@/types/mail'
+import type { LabelEdit, Mailbox, MailLabel, MailMessage, MergedLabel } from '@/types/mail'
 
 /** One Gmail page per account always holds the newest messages of a merged list up to this length. */
 export const MERGED_LIMIT = 50
@@ -18,6 +18,14 @@ export function mergeNewest(mailboxes: Mailbox[]): MailMessage[] {
 export function hasOlderMail(mailboxes: Mailbox[]): boolean {
   return mailboxes.some((mailbox) => mailbox.next_page_token !== null) ||
     mailboxes.reduce((total, mailbox) => total + mailbox.messages.length, 0) > MERGED_LIMIT
+}
+
+/** A label list read before a label was created or deleted lacks that edit, so apply it again. */
+export function withLabelEdits(mailbox: Pick<Mailbox, 'account' | 'labels'>, edits: LabelEdit[]): MailLabel[] {
+  return edits.filter((edit) => edit.account === mailbox.account).reduce((labels, { id, label }) => {
+    const others = labels.filter((item) => item.id !== id)
+    return label ? [...others, label].sort((a, b) => a.name.localeCompare(b.name)) : others
+  }, mailbox.labels)
 }
 
 /** Labels of the given accounts, with the same name in several accounts shown as one. */

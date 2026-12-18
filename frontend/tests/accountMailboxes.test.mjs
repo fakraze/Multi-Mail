@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { bulkEditableLabels, hasOlderMail, mergeLabels, mergeNewest, messageKey } from '../src/lib/accountMailboxes.ts'
+import { bulkEditableLabels, hasOlderMail, mergeLabels, mergeNewest, messageKey, withLabelEdits } from '../src/lib/accountMailboxes.ts'
 
 const mail = (account, id, received_at) => ({ account, id, received_at })
 const mailbox = (account, messages, next_page_token = null) => ({ account, labels: [], messages, next_page_token })
@@ -57,4 +57,16 @@ test('offers bulk labels that exist in the account of every selected message', (
   assert.deepEqual(names([mail('one', 'a'), mail('one', 'b')]), ['Home', 'Important', 'Work'])
   assert.deepEqual(names([mail('one', 'a'), mail('two', 'a')]), ['Important', 'Work'])
   assert.deepEqual(names([]), [])
+})
+
+test('an older label list keeps labels created and drops labels deleted after it was read', () => {
+  const label = (id, name) => ({ id, name, kind: 'user', modifiable: true, deletable: true })
+  const old = { account: 'one', labels: [label('1', 'Bills'), label('2', 'Travel')] }
+  const created = { account: 'one', id: '3', label: label('3', 'Music') }
+  const deleted = { account: 'one', id: '2', label: null }
+  const elsewhere = { account: 'two', id: '1', label: null }
+  const names = (edits) => withLabelEdits(old, edits).map((item) => item.name)
+  assert.deepEqual(names([created, deleted, elsewhere]), ['Bills', 'Music'])
+  assert.deepEqual(names([created, { ...created, label: null }]), ['Bills', 'Travel'])
+  assert.deepEqual(names([created, created]), ['Bills', 'Music', 'Travel'])
 })
