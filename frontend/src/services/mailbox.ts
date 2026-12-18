@@ -1,4 +1,5 @@
-import type { ConnectedAccounts, DisconnectedAccount, Mailbox, MailboxResults, MailLabel, MailMessage, MailRequest, MessageDetail, MessageLabels } from '@/types/mail'
+import { accountFailure } from '@/lib/accountMailboxes'
+import type { AccountFailure, ConnectedAccounts, DisconnectedAccount, Mailbox, MailboxResults, MailLabel, MailMessage, MailRequest, MessageDetail, MessageLabels } from '@/types/mail'
 
 const backendBaseUrl = (import.meta.env.VITE_BACKEND_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
 
@@ -53,7 +54,7 @@ function viewParams(view: Partial<MailRequest>): string {
   return params.size ? `?${params.toString()}` : ''
 }
 
-async function fetchMailbox(view: Partial<MailRequest>, signal?: AbortSignal): Promise<Mailbox> {
+export async function fetchMailbox(view: Partial<MailRequest>, signal?: AbortSignal): Promise<Mailbox> {
   const data = await request(`/api/mailbox${viewParams(view)}`, signal)
   if (!isRecord(data) || typeof data.account !== 'string' || (view.account !== undefined && data.account !== view.account) ||
     !Array.isArray(data.labels) || !data.labels.every((label: unknown) =>
@@ -67,17 +68,16 @@ async function fetchMailbox(view: Partial<MailRequest>, signal?: AbortSignal): P
   return { account: data.account, labels: data.labels, messages: data.messages, next_page_token: data.next_page_token }
 }
 
-/** Load one view for each account. One account's failure does not discard the others. */
-async function forEachAccount(requests: MailRequest[], load: (view: MailRequest) => Promise<Mailbox>): Promise<MailboxResults> {
-  const results = await Promise.allSettled(requests.map(load))
-  const loaded: Mailbox[] = []
-  const failures: MailboxResults['failures'] = []
+/** Run one request for each account. One account's failure does not discard the others. */
+async function forEachAccount<T>(
+  requests: MailRequest[], run: (view: MailRequest) => Promise<T>,
+): Promise<{ loaded: T[]; failures: AccountFailure[] }> {
+  const results = await Promise.allSettled(requests.map(run))
+  const loaded: T[] = []
+  const failures: AccountFailure[] = []
   results.forEach((result, index) => {
     if (result.status === 'fulfilled') loaded.push(result.value)
-    else failures.push({
-      account: requests[index].account,
-      message: result.reason instanceof Error ? result.reason.message : 'Could not load Gmail.',
-    })
+    else failures.push(accountFailure(requests[index].account, result.reason))
   })
   return { loaded, failures }
 }
@@ -86,11 +86,11 @@ export function fetchMailboxes(requests: MailRequest[], signal?: AbortSignal): P
   return forEachAccount(requests, (view) => fetchMailbox(view, signal))
 }
 
-export function syncMailboxes(requests: MailRequest[]): Promise<MailboxResults> {
-  return forEachAccount(requests, async (view) => {
-    await request(`/api/mailbox/sync${viewParams(view)}`, undefined, undefined, 'POST')
-    return fetchMailbox(view)
-  })
+/** Bring the backend's cached pages up to date with Gmail. Read them with `fetchMailbox` afterwards. */
+export async function syncMailboxes(requests: MailRequest[]): Promise<AccountFailure[]> {
+  const { failures } = await forEachAccount(requests, (view) =>
+    request(`/api/mailbox/sync${viewParams(view)}`, undefined, undefined, 'POST'))
+  return failures
 }
 
 export async function fetchMessage(messageId: string, account: string, signal?: AbortSignal): Promise<MessageDetail> {

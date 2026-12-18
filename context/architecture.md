@@ -36,7 +36,7 @@
 - The single account stores Gmail's latest sync `historyId` in SQLite. Existing databases add this nullable column on startup. A newly authorized account resets its cursor and cached pages; an unchanged account retains its refresh token.
 - Full sync refreshes the requested mailbox page (at most 50 summaries), its labels, and the history cursor. It does not download the entire mailbox or message bodies. First connection syncs Inbox page 1 before the connected page opens. Older grants without a cursor perform a full sync on the next refresh.
 - `POST /api/mailbox/sync` accepts the same optional `label_id`, `q`, and `page_token` as `GET /api/mailbox`. With a cursor, it consumes all Gmail history pages from that cursor. If Gmail reports changes, it invalidates cached pages and refreshes the requested page. If Gmail reports no changes, it advances the cursor without fetching message summaries. A missing or expired cursor falls back to full sync. The page and cursor are committed together; a failed sync retains the previous cache and cursor.
-- The connected frontend calls the sync endpoint on manual Refresh and every minute. Manual Refresh resets the minute timer and shows `Loading`; automatic sync is silent. Existing messages stay rendered during both. After success the frontend reads the requested page from SQLite via `GET /api/mailbox`; after failure it leaves the prior list visible and reports the error.
+- The connected frontend calls the sync endpoint on manual Refresh and every minute. Manual Refresh resets the minute timer and shows `Loading`; automatic sync is silent. Existing messages stay rendered during both. Afterwards the frontend reads the requested page via `GET /api/mailbox`, which normally comes from SQLite; if the sync failed it also reports the error, and if the page cannot be read either, the prior list stays visible.
 - The existing `backend/oauth_tokens.json` is a legacy single-grant store. On first access it can be migrated to SQLite after Gmail profile verification, then removed. New OAuth callbacks identify the granted Gmail address before saving the account and credentials to SQLite. Refreshed access tokens are not persisted.
 
 ### Optimistic single-message actions (11-background-modify)
@@ -77,9 +77,17 @@
 
 - `GET /api/mailbox`, `POST /api/mailbox/sync`, and `GET /api/messages/{message_id}` accept an optional `account` address and then use only that account's grant, history cursor, and cache. Without it they use the current account. Star, label, create-label, and delete-label requests use the grant of the `account` they already carry. An address that is not connected returns `409` without a Gmail call.
 - Which accounts are active is frontend state only and is never sent to the backend. The addresses the user switched off are kept in the browser's `localStorage` (`multimail.hiddenAccounts`), so a reload shows the same accounts and a newly connected account starts active. Disconnecting an account removes it from that list. The `current` account in `GET /api/accounts` no longer decides what the page displays, apart from being the fallback after Disconnect leaves no active account.
-- The frontend requests one page per active account and merges them by received time. A merged list shows the newest 50 messages, which one 50-message page per account always contains. Gmail page tokens belong to one account, so paging is available only while one account is shown; paging a merged list is feature 17. Search follows the same rule.
+- The frontend requests Gmail pages per account and merges them by received time into pages of 50 messages; see feature 17 below. Search follows the same rule.
 - Requests for different accounts succeed or fail separately. A failed account is named in the error; after a refresh it keeps the rows it had, and in a newly opened view only the other accounts' rows are shown.
 - Gmail message and label IDs are unique only within one account. The frontend therefore tracks rows, selection, and pending changes by account and message ID. User labels with exactly the same name in several active accounts are shown as one; opening it merges the mail of every active account that has it, using each account's own label ID. Deleting it deletes the label in each of those accounts, one request per account; the dialog names them, and accounts that fail stay in it for a retry. Creating a label still targets one account. Bulk actions on messages from several accounts offer Important and the labels whose name exists in all of those accounts.
+
+### Unified inbox and search paging (17-unified-inbox, 18)
+
+- The frontend builds every page of the merged list (`frontend/src/lib/mergedPages.ts`); the backend still serves one Gmail page of one account per request. A page starts from one position per account: a Gmail page token plus the last message of that Gmail page already shown. The position names a message instead of a count, so mail arriving or leaving on an earlier page does not skip or repeat messages.
+- Messages are taken one at a time from the account with the newest unshown one. The merge never continues past an account whose next message is unknown, so it reads that account's next Gmail page first. This reads fewer Gmail pages than loading 50 messages from every account. Equal times are ordered by account, then Gmail ID. With one account in view, a page is exactly one Gmail page.
+- The starts of the visited pages are kept in memory for Previous. They belong to one set of accounts and one filter; any other view starts at page 1.
+- An account that fails keeps its position, and Next stays disabled until it loads or is switched off. A refresh keeps the rows it already had. An account whose Gmail pages repeat a token, or bring no unshown message 20 times in a row, counts as failed.
+- A sync names one Gmail page per account: the first one of the current list page, or the account's first page when all its mail was already shown. It can expire the account's other cached pages, so the frontend then reads every Gmail page of the current list page again.
 
 ### HTML message display (19-format-handling)
 
@@ -161,7 +169,7 @@
 ### Single-account mail pagination (08-mail-pagination)
 
 - `GET /api/mailbox` accepts an optional Gmail `page_token` alongside its existing label or search query. It requests at most 50 message references from Gmail and returns `next_page_token` (null when Gmail supplies none) with the existing account, labels, and message summaries. Invalid page tokens and Gmail API failures use controlled API errors.
-- The connected page starts at page 1 and keeps only the Gmail token for each visited page in memory. Next uses the returned token; Previous reuses the token saved for that page. Changing the folder or search and refreshing the list reset pagination to page 1. The sample mailbox is unchanged.
+- The connected page starts at page 1 and keeps only the Gmail token for each visited page in memory. Next uses the returned token; Previous reuses the token saved for that page. Changing the folder or search resets pagination to page 1; refreshing keeps the page. Feature 17 extends this to several accounts. The sample mailbox is unchanged.
 - Only the current page's message details are fetched. Pagination reads Gmail state and does not modify it or persist messages or page tokens.
 
 ## Invariants

@@ -4,11 +4,11 @@ Update this file after every meaningful implementation change.
 
 ## Current Phase
 
-- 16 Account Selection completed; ready for the unified inbox.
+- 17 Unified Inbox and 18 Multi-Account Search completed; ready for thread mail.
 
 ## Current Goal
 
-- Unified inbox: page through the merged list of the active accounts.
+- Thread mail: connect a message to the earlier messages of its conversation. It has no spec yet.
 
 ## Completed
 
@@ -64,15 +64,19 @@ Update this file after every meaningful implementation change.
 
 **Outdated label lists:** A sync or page load that read Gmail before a label was created or deleted could finish afterwards and restore the old label list, in the page and in the SQLite page cache. A new label then vanished from the sidebar, and deleting a merged label could leave it in the hidden account. The page now reapplies its own label changes to older lists, and the backend does not cache a page read before that account's pages were expired. All 91 backend tests, 11 frontend tests, lint, and production build passed. The failing overlap was reproduced live before the fix and passed after it, with test labels in two accounts that were removed afterwards. Labels created directly in Gmail still appear only after a page is fetched again.
 
+**17-unified-inbox and 18-multi-account-search:** Previous, page number, and Next now work for any number of active accounts in Inbox, Starred, Important, user labels, and search, with 50 messages per page, newest first. Walking the pages shows every message once, also when mail is starred, arrives, or leaves in between. If an account fails, the others stay visible and Next is disabled until it loads or is switched off. Retrying a page that failed to load now works; before, it left the list loading forever. The backend is unchanged. All 91 backend tests, 22 frontend tests, lint, and production build passed. Checked in headless Chromium with simulated accounts and mail: 11 scenarios covering three uneven accounts walked to the last page and back, search, a shared label, Refresh and the one-minute sync on later pages, starring, bulk actions, failure and recovery, switching accounts, and one account. Live Gmail and other browsers were not checked.
+
 ## In Progress
 
 - None.
 
 ## Next Up
 
-- unified inbox (paging through the merged list; the newest 50 messages are already merged)
-- multi account search (search already covers the active accounts' newest 50 matches; paging remains)
 - thread mail(connect mail to previous mail and change user to all user in the mail)
+
+## Known Bugs
+
+- If a sync of another folder, search, or page is still running, pressing Refresh only waits for that sync and does not refresh the mail now shown. Pressing it again afterwards works. Present since feature 10.
 
 ## Open Questions
 
@@ -98,4 +102,4 @@ Update this file after every meaningful implementation change.
 ## Session Notes
 
 - The root README documents the current version's local setup, frontend/backend data flow, HTTP API, SQLite tables, cache and sync behavior, and verification commands. The backend README describes first sync and history-based refresh.
-- The React app starts on the original sample mail page. Connect Gmail opens the login page, whose Back button returns to the originating sample or live mail view; Continue with Google navigates to the local FastAPI OAuth start route. On authorization success, the callback redirects home with `gmail=connected` and the frontend loads the connected accounts' real Gmail inboxes. Direct visits to `/` stay on the sample page even when a database grant exists. The connected page filters INBOX mail by Starred or sidebar labels, supports star and displayed label changes in rows and opened messages, can create or delete Gmail user labels, searches the active accounts, and paginates up to 50 messages at a time while one account is shown. Requested pages are cached in SQLite and remain unchanged until invalidated by a Gmail action or later synchronization work. While mail reloads, the sidebar retains Important, user labels, and account controls. The Multi Mail title returns the current mail view to Inbox. SQLite can store several accounts (feature 13); `Add another account` connects more through OAuth and the newest becomes current (feature 14). Disconnect removes an account locally and revokes it at Google best-effort (feature 15); any set of connected accounts can be shown together (feature 16). Direct Uvicorn runs use `--no-access-log` so callback authorization codes are not written to request logs.
+- The React app starts on the original sample mail page. Connect Gmail opens the login page, whose Back button returns to the originating sample or live mail view; Continue with Google navigates to the local FastAPI OAuth start route. On authorization success, the callback redirects home with `gmail=connected` and the frontend loads the connected accounts' real Gmail inboxes. Direct visits to `/` stay on the sample page even when a database grant exists. The connected page filters INBOX mail by Starred or sidebar labels, supports star and displayed label changes in rows and opened messages, can create or delete Gmail user labels, searches the active accounts, and paginates up to 50 messages at a time across the active accounts. Requested pages are cached in SQLite and remain unchanged until invalidated by a Gmail action or later synchronization work. While mail reloads, the sidebar retains Important, user labels, and account controls. The Multi Mail title returns the current mail view to Inbox. SQLite can store several accounts (feature 13); `Add another account` connects more through OAuth and the newest becomes current (feature 14). Disconnect removes an account locally and revokes it at Google best-effort (feature 15); any set of connected accounts can be shown together (feature 16). Direct Uvicorn runs use `--no-access-log` so callback authorization codes are not written to request logs.

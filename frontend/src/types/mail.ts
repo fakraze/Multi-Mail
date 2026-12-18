@@ -46,9 +46,26 @@ export type MailRequest = {
   pageToken?: string
 }
 
+export type AccountFailure = { account: string; message: string }
+
 export type MailboxResults = {
   loaded: Mailbox[]
-  failures: { account: string; message: string }[]
+  failures: AccountFailure[]
+}
+
+/** Where one account continues: a Gmail page, and the last message of that page that was already shown. */
+export type MailPosition = {
+  pageToken?: string
+  after?: Pick<MailMessage, 'account' | 'id' | 'received_at'>
+}
+
+/** Where a page of the list starts in each account. Null has no more mail; a missing account starts at its newest. */
+export type MailPositions = Record<string, MailPosition | null>
+
+/** One page of the mail list. `next` is null when no mail is left or an account failed to load. */
+export type MergedPage = MailboxResults & {
+  messages: MailMessage[]
+  next: MailPositions | null
 }
 
 /**

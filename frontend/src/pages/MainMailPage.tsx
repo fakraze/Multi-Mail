@@ -11,11 +11,12 @@ import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import SearchHighlight from '@/components/SearchHighlight'
-import { bulkEditableLabels, hasOlderMail, MERGED_LIMIT, mergeLabels, mergeNewest, messageKey, withLabelEdits } from '@/lib/accountMailboxes'
+import { bulkEditableLabels, mergeLabels, messageKey, withLabelEdits } from '@/lib/accountMailboxes'
 import { readHiddenAccounts, saveHiddenAccounts } from '@/lib/hiddenAccounts'
+import { loadMergedPage, withKeptRows } from '@/lib/mergedPages'
 import { searchHighlightTerms } from '@/lib/searchHighlight'
-import { connectedAddresses, createGmailLabel, deleteGmailLabel, disconnectAccount, fetchMailboxes, fetchMessage, setMessageLabel, syncMailboxes } from '@/services/mailbox'
-import type { LabelEdit, Mailbox, MailboxResults, MailLabel, MailMessage, MailRequest, MergedLabel, MessageDetail, MessageLabels } from '@/types/mail'
+import { connectedAddresses, createGmailLabel, deleteGmailLabel, disconnectAccount, fetchMailbox, fetchMailboxes, fetchMessage, setMessageLabel, syncMailboxes } from '@/services/mailbox'
+import type { AccountFailure, LabelEdit, Mailbox, MailLabel, MailMessage, MailPositions, MailRequest, MergedLabel, MergedPage, MessageDetail, MessageLabels } from '@/types/mail'
 
 import '../App.css'
 
@@ -54,8 +55,17 @@ function withLabelOverride<T extends MailMessage>(item: T, overrides: LabelOverr
   return labels ? { ...item, label_ids: labels.label_ids, starred: labels.starred } : item
 }
 
-function withLabelOverrides(mailbox: Mailbox, overrides: LabelOverrides): Mailbox {
-  return { ...mailbox, messages: mailbox.messages.map((item) => withLabelOverride(item, overrides)) }
+/** The page to load: the accounts and filter, and where the page starts in each account. */
+type PageRequest = { number: number; view: MailRequest[]; start: MailPositions }
+
+/** The page on screen. `view` is the serialized view it was loaded for, and `accounts` are those that loaded. */
+type ShownPage = {
+  number: number
+  view: string
+  accounts: string[]
+  messages: MailMessage[]
+  next: MailPositions | null
+  waitingFor: string[]
 }
 
 type Notice = { title: string; description: string }
@@ -84,7 +94,7 @@ function accountsInView(folder: Folder, query: string | null, activeAccounts: st
     : activeAccounts
 }
 
-function failureText(failures: MailboxResults['failures'], nameAccounts: boolean): string | null {
+function failureText(failures: AccountFailure[], nameAccounts: boolean): string | null {
   if (failures.length === 0) return null
   return failures.map(({ account, message }) => nameAccounts ? `${account}: ${message}` : message).join(' ')
 }
@@ -92,7 +102,7 @@ function failureText(failures: MailboxResults['failures'], nameAccounts: boolean
 function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void; onAllDisconnected: () => void }) {
   const [accounts, setAccounts] = useState<string[]>([])
   const [activeAccounts, setActiveAccounts] = useState<string[]>([])
-  const [mailboxes, setMailboxes] = useState<Mailbox[]>([])
+  const [shownPage, setShownPage] = useState<ShownPage | null>(null)
   const [accountLabels, setAccountLabels] = useState<AccountLabels>({})
   const [openedMessage, setMessage] = useState<MessageDetail | null>(null)
   const [folder, setFolder] = useState<Folder>(INBOX)
@@ -123,34 +133,32 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
   const [loading, setLoading] = useState(true)
   const [messageLoading, setMessageLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [page, setPage] = useState(1)
-  const [loadedPage, setLoadedPage] = useState(1)
-  const [pageTokens, setPageTokens] = useState<(string | null)[]>([null])
+  // Where each page up to the requested one starts; page 1 starts at every account's newest mail.
+  const [pageStarts, setPageStarts] = useState<MailPositions[]>([{}])
   const [loadRevision, setLoadRevision] = useState(0)
   const [syncing, setSyncing] = useState(false)
   const [syncCycle, setSyncCycle] = useState(0)
   const syncTask = useRef<Promise<void> | null>(null)
   const viewAccounts = accountsInView(folder, activeQuery, activeAccounts, accountLabels)
-  // Page tokens belong to one account, so a merged list has no further pages.
-  const requestedPageToken = viewAccounts.length === 1 ? pageTokens[page - 1] ?? undefined : undefined
   const viewAccountsKey = viewAccounts.join('\n')
-  const viewRequests = viewAccounts.map((account): MailRequest => {
+  const view = viewAccounts.map((account): MailRequest => {
     const labelId = folderLabelId(folder, account, accountLabels)
     return {
       account,
       labelId: activeQuery !== null || labelId === 'INBOX' ? undefined : labelId,
       query: activeQuery ?? undefined,
-      pageToken: requestedPageToken,
     }
   })
-  const viewRequestsKey = JSON.stringify(viewRequests)
-  const viewKey = `${page}:${viewRequestsKey}`
+  const viewKey = JSON.stringify(view)
+  const [pagedViewKey, setPagedViewKey] = useState(viewKey)
+  const pageRequest: PageRequest = { number: pageStarts.length, view, start: pageStarts[pageStarts.length - 1] }
+  const pageKey = JSON.stringify(pageRequest)
   // An account that was hidden since the page loaded has no known labels yet.
   const unknownLabelsKey = folder.kind === 'user' && activeQuery === null
     ? activeAccounts.filter((account) => !(account in accountLabels)).join('\n') : ''
-  const viewKeyRef = useRef(viewKey)
+  const pageKeyRef = useRef(pageKey)
 
-  useEffect(() => { viewKeyRef.current = viewKey }, [viewKey])
+  useEffect(() => { pageKeyRef.current = pageKey }, [pageKey])
 
   // The open label is gone: deleted, renamed in Gmail, or only in accounts that are now hidden.
   if (folder.kind === 'user' && activeQuery === null && activeAccounts.length > 0 &&
@@ -158,15 +166,20 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
     setFolder(INBOX)
     setMessage(null)
     setSelectedKeys([])
-    setPage(1)
-    setPageTokens([null])
-    setLoading(true)
+  }
+
+  // Positions belong to one set of accounts and one filter, so any other view starts at page 1.
+  if (pagedViewKey !== viewKey) {
+    setPagedViewKey(viewKey)
+    setPageStarts([{}])
+    setLoading(view.length > 0)
   }
 
   const message = openedMessage && activeAccounts.includes(openedMessage.account) ? openedMessage : null
-  const displayedMailboxes = mailboxes.filter((mailbox) => activeAccounts.includes(mailbox.account))
-  const visibleMessages = mergeNewest(displayedMailboxes)
-  const pagedMailbox = viewAccounts.length === 1 && displayedMailboxes.length === 1 ? displayedMailboxes[0] : null
+  const displayedPage = shownPage?.accounts.some((account) => activeAccounts.includes(account)) ? shownPage : null
+  const visibleMessages = (shownPage?.messages ?? []).filter((item) => activeAccounts.includes(item.account))
+  // After a view failed to load, the rows on screen still belong to the previous one.
+  const pagingUnavailable = loading || displayedPage?.view !== viewKey
   const highlightTerms = displayedQuery ? searchHighlightTerms(displayedQuery) : []
   const userLabels = mergeLabels(activeAccounts, accountLabels).filter((label) => label.kind === 'user')
   const editableLabels = labelTarget ? (accountLabels[labelTarget.account] ?? []).filter((label) => label.modifiable) : []
@@ -200,13 +213,33 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
       ? { ...item, label_ids: labels.label_ids, starred: labels.starred }
       : item
     const folderId = folderLabelId(folder, labels.account, accountLabels)
-    setMailboxes((current) => current.map((mailbox) => mailbox.account !== labels.account ? mailbox : {
-      ...mailbox,
-      messages: mailbox.messages.map(update).filter((item) => !removeFromFilter ||
-        activeQuery !== null || folderId === undefined || folderId === 'INBOX' || item.label_ids.includes(folderId)),
-    }))
+    const filtered = removeFromFilter && activeQuery === null && folderId !== undefined && folderId !== 'INBOX'
+    setShownPage((current) => current && {
+      ...current,
+      messages: current.messages.map(update).filter((item) =>
+        !filtered || item.account !== labels.account || item.label_ids.includes(folderId)),
+    })
     setMessage((current) => current ? update(current) : null)
     setLabelTarget((current) => current ? update(current) : null)
+  }
+
+  /** Show a loaded page. When no account loaded, the previous rows stay. */
+  function showPage({ number, view }: PageRequest, result: MergedPage) {
+    if (result.loaded.length === 0) return
+    const viewKey = JSON.stringify(view)
+    const failed = result.failures.map((failure) => failure.account)
+    const messages = result.messages.map((item) => withLabelOverride(item, labelOverrides.current))
+    setDisplayedQuery(view[0].query ?? null)
+    setShownPage((current) => ({
+      number,
+      view: viewKey,
+      accounts: result.loaded.map((mailbox) => mailbox.account),
+      // Refreshing a page keeps the rows of an account that failed.
+      messages: withKeptRows(messages, current?.view === viewKey && current.number === number
+        ? current.messages.filter((item) => failed.includes(item.account)) : []),
+      next: result.next,
+      waitingFor: failed,
+    }))
   }
 
   function reload() {
@@ -214,25 +247,20 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
     setError(null)
     setMessage(null)
     setSelectedKeys([])
-    setPage(1)
-    setPageTokens([null])
+    setPageStarts([{}])
     setLoadRevision((current) => current + 1)
   }
 
-  /** Apply a new set of connected and active accounts, reloading only when the shown accounts change. */
+  /** Apply a new set of connected and active accounts, reloading only when the accounts in view change. */
   function showAccounts(nextAccounts: string[], nextActive: string[]) {
     const nextView = accountsInView(folder, activeQuery, nextActive, accountLabels)
     saveHiddenAccounts(nextAccounts.filter((account) => !nextActive.includes(account)))
     setAccounts(nextAccounts)
     setActiveAccounts(nextActive)
-    setMailboxes((current) => current.filter((mailbox) => nextAccounts.includes(mailbox.account)))
+    setShownPage((current) => current?.accounts.some((account) => nextAccounts.includes(account)) ? current : null)
     setSelectedKeys((current) => current.filter((key) => nextActive.some((account) => key.startsWith(`${account}:`))))
     setMessage((current) => current && nextActive.includes(current.account) ? current : null)
-    if (nextView.join('\n') === viewAccountsKey) return
-    setError(null)
-    setPage(1)
-    setPageTokens([null])
-    setLoading(nextView.length > 0)
+    if (nextView.join('\n') !== viewAccountsKey) setError(null)
   }
 
   function toggleAccount(account: string, active: boolean) {
@@ -249,19 +277,26 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
       try { await syncTask.current } finally { if (manual) setSyncing(false) }
       return
     }
-    const originalView = viewKey
     const originalLabelRevision = labelRevision.current
     const editCount = labelEdits.current.length
     const task = (async () => {
-      const { loaded, failures } = await syncMailboxes(viewRequests)
-      if (viewKeyRef.current !== originalView) return
-      if (labelRevision.current === originalLabelRevision && messageQueues.current.size === 0) labelOverrides.current.clear()
-      const refreshed = loaded.map((mailbox) => withLabelOverrides(mailbox, labelOverrides.current))
-      // An account that failed keeps the rows it already had.
-      setMailboxes((current) => viewAccounts.flatMap((account) =>
-        [...refreshed, ...current].find((mailbox) => mailbox.account === account) ?? []))
-      storeLabels(loaded, editCount)
-      setError(failureText(failures, viewAccounts.length > 1))
+      const syncFailures = await syncMailboxes(view.map((request) =>
+        ({ ...request, pageToken: pageRequest.start[request.account]?.pageToken })))
+      if (pageKeyRef.current !== pageKey) return
+      // A sync names one Gmail page and can expire the others, so read every Gmail page of this list page again.
+      const result = await loadMergedPage(view, pageRequest.start, (request) => fetchMailbox(request))
+      if (pageKeyRef.current !== pageKey) return
+      const unsynced = syncFailures.map((failure) => failure.account)
+      if (labelRevision.current === originalLabelRevision && messageQueues.current.size === 0) {
+        for (const [key, { account }] of labelOverrides.current) {
+          if (!unsynced.includes(account)) labelOverrides.current.delete(key)
+        }
+      }
+      storeLabels(result.loaded, editCount)
+      showPage(pageRequest, result)
+      setError(failureText([
+        ...syncFailures, ...result.failures.filter((failure) => !unsynced.includes(failure.account)),
+      ], view.length > 1))
     })()
     syncTask.current = task
     try { await task } finally {
@@ -273,9 +308,9 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
   useEffect(() => {
     const timer = window.setInterval(() => { void refreshMail(false) }, 60_000)
     return () => window.clearInterval(timer)
-  // The timer resets on manual refresh and when the active mailbox view changes.
+  // The timer resets on manual refresh and when the requested page changes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [syncCycle, viewKey])
+  }, [syncCycle, pageKey])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -297,23 +332,20 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
   }, [])
 
   useEffect(() => {
-    const requested = JSON.parse(viewRequestsKey) as MailRequest[]
-    if (requested.length === 0) return
+    const requested = JSON.parse(pageKey) as PageRequest
+    if (requested.view.length === 0) return
     const controller = new AbortController()
     const editCount = labelEdits.current.length
-    void fetchMailboxes(requested, controller.signal).then(({ loaded, failures }) => {
-      if (controller.signal.aborted) return
-      if (loaded.length > 0) {
-        setMailboxes(loaded.map((mailbox) => withLabelOverrides(mailbox, labelOverrides.current)))
-        storeLabels(loaded, editCount)
-        setDisplayedQuery(activeQuery)
-        setLoadedPage(page)
-      }
-      setError(failureText(failures, requested.length > 1))
-      setLoading(false)
-    })
+    void loadMergedPage(requested.view, requested.start, (request) => fetchMailbox(request, controller.signal))
+      .then((result) => {
+        if (controller.signal.aborted) return
+        storeLabels(result.loaded, editCount)
+        showPage(requested, result)
+        setError(failureText(result.failures, requested.view.length > 1))
+        setLoading(false)
+      })
     return () => controller.abort()
-  }, [activeQuery, page, loadRevision, viewRequestsKey])
+  }, [pageKey, loadRevision])
 
   useEffect(() => {
     if (!unknownLabelsKey) return
@@ -343,8 +375,6 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
     }
     if (query === null) setFolder(INBOX)
     setActiveQuery(query)
-    setPage(1)
-    setPageTokens([null])
   }
 
   function selectFolder(nextFolder: Folder) {
@@ -360,19 +390,19 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
     setMessage(null)
     setSelectedKeys([])
     setError(null)
-    setLoading(activeAccounts.length > 0)
-    setPage(1)
-    setPageTokens([null])
   }
 
   function changePage(nextPage: number) {
-    if (loading || nextPage < 1 || nextPage > loadedPage + 1 ||
-        (nextPage > loadedPage && !pagedMailbox?.next_page_token)) return
-    const nextToken = pagedMailbox?.next_page_token
-    if (nextPage > loadedPage && nextToken) {
-      setPageTokens((current) => [...current.slice(0, loadedPage), nextToken])
+    if (pagingUnavailable || !displayedPage || nextPage < 1) return
+    if (nextPage > displayedPage.number) {
+      const { number, next } = displayedPage
+      if (!next) return
+      setPageStarts((current) => [...current.slice(0, number), next])
+    } else {
+      setPageStarts((current) => current.slice(0, nextPage))
     }
-    setPage(nextPage)
+    // Also load again when this page was already requested but failed.
+    setLoadRevision((current) => current + 1)
     setMessage(null)
     setSelectedKeys([])
     setError(null)
@@ -481,7 +511,7 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
     setDeletingLabel(true)
     setDeleteLabelError(null)
     const failed: Record<string, string> = {}
-    const failures: MailboxResults['failures'] = []
+    const failures: AccountFailure[] = []
     for (const [account, deletedId] of Object.entries(deleteTarget.ids)) {
       try {
         await deleteGmailLabel(account, deletedId)
@@ -501,7 +531,7 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
       ? { ...mail, label_ids: mail.label_ids.filter((id) => id !== deletedId) }
       : mail
     applyLabelEdit({ account, id: deletedId, label: null })
-    setMailboxes((current) => current.map((mailbox) => ({ ...mailbox, messages: mailbox.messages.map(withoutLabel) })))
+    setShownPage((current) => current && { ...current, messages: current.messages.map(withoutLabel) })
     setMessage((current) => current && withoutLabel(current))
   }
 
@@ -622,7 +652,7 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
                     </div>
                   )
                 })}
-                {displayedMailboxes.length > 0 && userLabels.length === 0 && <span className="label-empty">No custom labels</span>}
+                {displayedPage && userLabels.length === 0 && <span className="label-empty">No custom labels</span>}
               </div>
             )}
           </nav>
@@ -651,7 +681,7 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
             <Button variant="ghost" size="icon" aria-label="Refresh mail" disabled={loading || syncing || activeAccounts.length === 0} onClick={() => void refreshMail(true)}>
               <RefreshCw aria-hidden="true" size={20} />
             </Button>
-            {(syncing || loading && mailboxes.length > 0) && <span className="sync-status" role="status">Loading</span>}
+            {(syncing || loading && shownPage) && <span className="sync-status" role="status">Loading</span>}
             <form className="search-wrap" role="search" onSubmit={submitSearch}>
               <button type="submit" aria-label="Search mail" disabled={activeAccounts.length === 0 || loading}>
                 <Search aria-hidden="true" size={20} />
@@ -710,7 +740,7 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
 
           {/* A new key starts an opened email at its top instead of at the list's scroll position. */}
           <ScrollArea key={message ? messageKey(message) : 'list'} className="message-list">
-            {loading && mailboxes.length === 0 && <p className="empty-message" role="status">Loading Gmail mail…</p>}
+            {loading && !shownPage && <p className="empty-message" role="status">Loading Gmail mail…</p>}
             {error && <p className="empty-message error-message" role="alert">{error}</p>}
             {!loading && accounts.length === 0 && !error && (
               <div className="empty-message"><p>Connect Gmail to see your inbox.</p><Button onClick={onConnect}>Connect Gmail</Button></div>
@@ -718,7 +748,7 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
             {accounts.length > 0 && activeAccounts.length === 0 && (
               <p className="empty-message">Select an account to show its mail.</p>
             )}
-            {displayedMailboxes.length > 0 && !message && visibleMessages.length === 0 && (
+            {displayedPage && !message && visibleMessages.length === 0 && (
               <p className="empty-message">{activeQuery ? 'No messages match this search.' : 'No messages in this view.'}</p>
             )}
             {!message && visibleMessages.map((item) => (
@@ -787,23 +817,23 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
               </article>
             )}
           </ScrollArea>
-          {pagedMailbox && !message && (
+          {displayedPage && !message && (
             <nav className="mail-pagination" aria-label="Mail pages">
               <Button variant="ghost" size="icon" aria-label="Previous page"
-                disabled={loading || loadedPage === 1}
-                onClick={() => changePage(loadedPage - 1)}>
+                disabled={pagingUnavailable || displayedPage.number === 1}
+                onClick={() => changePage(displayedPage.number - 1)}>
                 <ChevronLeft aria-hidden="true" size={20} />
               </Button>
-              <span aria-current="page">{loadedPage}</span>
+              <span aria-current="page">{displayedPage.number}</span>
               <Button variant="ghost" size="icon" aria-label="Next page"
-                disabled={loading || !pagedMailbox.next_page_token}
-                onClick={() => changePage(loadedPage + 1)}>
+                disabled={pagingUnavailable || !displayedPage.next}
+                onClick={() => changePage(displayedPage.number + 1)}>
                 <ChevronRight aria-hidden="true" size={20} />
               </Button>
+              {!pagingUnavailable && displayedPage.waitingFor.length > 0 && (
+                <p>The next page is available after {displayedPage.waitingFor.join(' and ')} loads.</p>
+              )}
             </nav>
-          )}
-          {viewAccounts.length > 1 && !message && hasOlderMail(displayedMailboxes) && (
-            <p className="merged-note">Showing the newest {MERGED_LIMIT} messages. Select one account to see older mail.</p>
           )}
         </section>
       </section>

@@ -2,12 +2,12 @@
 
 Multi Mail 是在本機執行的 Gmail 郵件介面。前端使用 React、TypeScript 與 Vite；後端使用 FastAPI 呼叫 Gmail API，並以 SQLAlchemy 將連線帳號與郵件列表快取存入 SQLite。
 
-目前的連線流程使用一個 Gmail 帳號。首頁直接開啟時顯示範例郵件；完成 Google 授權後，前端會顯示該帳號的真實郵件。
+可以連接多個 Gmail 帳號，並將所選帳號的郵件合併成一個列表。首頁直接開啟時顯示範例郵件；完成 Google 授權後，前端會顯示已連線帳號的真實郵件。
 
 ## 功能
 
 - 透過 Google OAuth 連接 Gmail，讀取 Inbox、Starred、Important 與使用者建立的標籤。
-- 以每頁最多 50 封郵件顯示列表，並使用 Gmail 的分頁 token 切換頁面。
+- 以每頁最多 50 封郵件顯示列表，並可切換頁面；多個帳號的郵件與搜尋結果會依時間由新到舊合併後分頁。
 - 使用 Gmail 查詢語法搜尋郵件，開啟郵件並閱讀 HTML 或純文字內容；遠端圖片預設不載入。
 - 對 Inbox 郵件加星號、取消星號，以及新增或移除 Important 或使用者標籤；操作完成後向 Gmail 讀回確認。
 - 建立或刪除 Gmail 使用者標籤。
@@ -89,7 +89,7 @@ Multi Mail 是在本機執行的 Gmail 郵件介面。前端使用 React、TypeS
 - 不帶 `label_id` 或 `q` 時，讀取 Inbox。
 - `label_id=STARRED`、`label_id=IMPORTANT` 或回應中使用者標籤的 ID，會篩選 Inbox 郵件。
 - `q` 是傳給 Gmail 的搜尋字串；搜尋不加 Inbox 篩選。`q` 與 `label_id` 不可同時使用，也不可傳空白查詢。
-- 每次只回傳一個帳號的郵件；多個帳號的合併與排序由前端處理。
+- 每次只回傳一個帳號的郵件；多個帳號的合併、排序與分頁由前端處理。
 - `page_token` 是同一帳號上一頁回傳的 `next_page_token`；每頁最多 50 封。沒有下一頁時為 `null`。
 - `labels` 只包含 Important 與使用者標籤。Important 的 `kind` 為 `system`，可加到郵件但不可刪除；使用者標籤的 `kind` 為 `user`，可加到郵件也可刪除。
 

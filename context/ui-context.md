@@ -51,6 +51,7 @@ Use reusable React components styled to match Gmail. Avoid components with heavy
 - Use subtle hover and selected states instead of heavy cards.
 - Keep the mail frame within the viewport. The toolbar, left navigation, and account area stay in place; only the message list or opened message content scrolls. An opened message has one vertical scrollbar: its subject and sender scroll away together with the email, as in Gmail.
 - While loading a different connected folder, search, or page, keep the previously displayed mail rows, sidebar labels, and account controls visible. Show loading feedback in the toolbar and replace the rows only when the next view succeeds; keep the old rows if it fails. The initial load may show loading feedback in the message list.
+- Below the connected mail list, Previous, the page number, and Next are centered, for one or more accounts. While an account that failed to load keeps Next disabled, a small muted text beside them names that account.
 - On the connected search result list, highlight matching visible query terms in sender, subject, and preview with the search highlight color. Quoted phrases remain whole; Gmail filter operators such as `after:` and `in:` are not highlight terms. Highlighting is visual only and does not alter the Gmail query.
 
 ## Icons

@@ -1,23 +1,12 @@
-import type { LabelEdit, Mailbox, MailLabel, MailMessage, MergedLabel } from '@/types/mail'
-
-/** One Gmail page per account always holds the newest messages of a merged list up to this length. */
-export const MERGED_LIMIT = 50
+import type { AccountFailure, LabelEdit, Mailbox, MailLabel, MailMessage, MergedLabel } from '@/types/mail'
 
 /** Gmail message IDs are unique only within one account. */
 export function messageKey(item: Pick<MailMessage, 'account' | 'id'>): string {
   return `${item.account}:${item.id}`
 }
 
-export function mergeNewest(mailboxes: Mailbox[]): MailMessage[] {
-  if (mailboxes.length === 1) return mailboxes[0].messages
-  return mailboxes.flatMap((mailbox) => mailbox.messages)
-    .sort((a, b) => Date.parse(b.received_at) - Date.parse(a.received_at))
-    .slice(0, MERGED_LIMIT)
-}
-
-export function hasOlderMail(mailboxes: Mailbox[]): boolean {
-  return mailboxes.some((mailbox) => mailbox.next_page_token !== null) ||
-    mailboxes.reduce((total, mailbox) => total + mailbox.messages.length, 0) > MERGED_LIMIT
+export function accountFailure(account: string, cause: unknown): AccountFailure {
+  return { account, message: cause instanceof Error ? cause.message : 'Could not load Gmail.' }
 }
 
 /** A label list read before a label was created or deleted lacks that edit, so apply it again. */
