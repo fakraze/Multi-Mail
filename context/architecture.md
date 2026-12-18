@@ -80,6 +80,13 @@
 - Requests for different accounts succeed or fail separately. A failed account is named in the error; after a refresh it keeps the rows it had, and in a newly opened view only the other accounts' rows are shown.
 - Gmail message and label IDs are unique only within one account. The frontend therefore tracks rows, selection, and pending changes by account and message ID. User labels are listed per account, and a user-label view contains only that label's account. Bulk actions on messages from several accounts offer only Important.
 
+### HTML message display (19-format-handling)
+
+- `GET /api/messages/{message_id}` returns `body` (plain text) and `html` (the message's HTML, or `null`). The HTML is untrusted and unsanitized; it is read from Gmail for each request and is not stored or logged.
+- The frontend renders email HTML only through `MessageBody`, in a sandboxed frame without scripts or access to the app's origin, under a policy that blocks remote content. Remote `https` images load only after the user asks, for the open message.
+- The same response returns `inline_images`, which maps each Content-ID the HTML refers to onto a `data:` address. Only PNG, JPEG, GIF, and WebP parts that the HTML refers to are read from Gmail, at most 20 images and 15 MB per message; other attachments are never read. An image that fails or exceeds the limits is left out and the message still opens. Images are not stored or logged.
+- `MessageBody` puts these addresses in place of `cid:` references. They show without `Load images`, because displaying them contacts no outside server.
+
 ## Auth and Access Model
 
 - Gmail accounts are connected through Google OAuth 2.0
@@ -164,3 +171,4 @@
 4. Every displayed email must preserve its source Gmail account
 5. The application must not permanently store the full Gmail mailbox
 6. Star and label changes must be synchronized with Gmail
+7. Email HTML must never be inserted into the app's own page

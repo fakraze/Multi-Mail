@@ -8,7 +8,7 @@ Multi Mail 是在本機執行的 Gmail 郵件介面。前端使用 React、TypeS
 
 - 透過 Google OAuth 連接 Gmail，讀取 Inbox、Starred、Important 與使用者建立的標籤。
 - 以每頁最多 50 封郵件顯示列表，並使用 Gmail 的分頁 token 切換頁面。
-- 使用 Gmail 查詢語法搜尋郵件，開啟郵件並閱讀純文字內容。
+- 使用 Gmail 查詢語法搜尋郵件，開啟郵件並閱讀 HTML 或純文字內容；遠端圖片預設不載入。
 - 對 Inbox 郵件加星號、取消星號，以及新增或移除 Important 或使用者標籤；操作完成後向 Gmail 讀回確認。
 - 建立或刪除 Gmail 使用者標籤。
 - 中斷連線任一已連線帳號：刪除本機 token 與快取，並盡力向 Google 撤銷授權。
@@ -127,7 +127,7 @@ Multi Mail 是在本機執行的 Gmail 郵件介面。前端使用 React、TypeS
 
 ### `GET /api/messages/{message_id}`
 
-回傳與列表郵件相同的欄位，另外包含 `body: string`。後端即時向 Gmail 讀取郵件，將內容轉為純文字；這個 API 不使用 SQLite 內的郵件本文快取。搜尋結果中的非 Inbox 郵件也可以閱讀。
+回傳與列表郵件相同的欄位，另外包含純文字 `body: string`、`html: string | null` 與 `inline_images`（信件內嵌圖片的 Content-ID 對應到 `data:` 圖片）。後端即時向 Gmail 讀取郵件；`html` 是未經信任的原始內容，只能在沙箱框架中顯示，沒有 HTML 時為 `null`。這個 API 不使用 SQLite 內的郵件本文快取。搜尋結果中的非 Inbox 郵件也可以閱讀。
 
 ### `PATCH /api/messages/{message_id}/labels`
 

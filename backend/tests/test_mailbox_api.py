@@ -1,8 +1,9 @@
 import asyncio
+import base64
 import unittest
 from unittest.mock import patch
 
-from app.api.mailbox import add_label, change_message_label, get_mailbox, remove_label, sync_mailbox_route
+from app.api.mailbox import add_label, change_message_label, get_mailbox, get_message, remove_label, sync_mailbox_route
 from app.schemas.mailbox import CreateLabel, LabelChange
 
 
@@ -27,6 +28,25 @@ class MailboxApiTests(unittest.TestCase):
             result = asyncio.run(get_mailbox(None, "from:alice@example.com", "next-token", "me@example.com"))
         self.assertEqual(result.messages, [])
         service.assert_called_once_with(None, "from:alice@example.com", "next-token", "me@example.com")
+
+    def test_message_route_returns_html_or_null_beside_plain_text(self) -> None:
+        def part(mime: str, text: str) -> dict[str, object]:
+            return {"mimeType": mime, "body": {"data": base64.urlsafe_b64encode(text.encode()).decode("ascii")}}
+
+        payloads = {
+            "<p>Hello</p>": {"mimeType": "multipart/alternative", "parts": [
+                part("text/plain", "Hello"), part("text/html", "<p>Hello</p>")]},
+            None: part("text/plain", "Hello"),
+        }
+        for html, payload in payloads.items():
+            with self.subTest(html=html), patch("app.services.gmail_inbox.GmailClient") as client_class:
+                client_class.return_value.profile_address.return_value = "me@example.com"
+                client_class.return_value.get_json.return_value = {
+                    "id": "abc", "threadId": "thread", "internalDate": "1000", "labelIds": ["INBOX"],
+                    "snippet": "Hello", "payload": payload,
+                }
+                result = asyncio.run(get_message("abc", "me@example.com"))
+                self.assertEqual((result.body, result.html), ("Hello", html))
 
     def test_star_route_returns_confirmed_labels_and_account_scope(self) -> None:
         with patch("app.api.mailbox.modify_message", return_value={"INBOX", "STARRED"}) as service, \

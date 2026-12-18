@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, Inbox, Plus, RefreshCw, Search, Star, Tag, Trash2 } from 'lucide-react'
 
 import AccountList from '@/components/AccountList'
+import MessageBody from '@/components/MessageBody'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -726,7 +727,7 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
                 <p className="message-meta">From: {message.sender}</p>
                 <p className="message-meta">Account: {message.account}</p>
                 <time className="message-meta" dateTime={message.received_at}>{formatTime(message.received_at)}</time>
-                <pre className="message-body">{message.body}</pre>
+                <MessageBody html={message.html} images={message.inline_images} text={message.body} />
               </article>
             )}
           </ScrollArea>

@@ -509,14 +509,6 @@
   font-size: 12px;
 }
 
-.message-body {
-  margin-top: 24px;
-  color: var(--text-primary);
-  font-family: var(--font-sans);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .message-actions {
   display: flex;
   align-items: center;

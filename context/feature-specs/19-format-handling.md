@@ -4,7 +4,7 @@ Read `AGENTS.md` before starting.
 
 Show an opened email as formatted HTML, with images, instead of plain text only. Email HTML is untrusted: it is displayed in an isolated frame and never becomes part of the app page.
 
-The standalone pieces (HTML extraction and the display component) are built and tested. They are not connected to the mailbox API or the mail page yet; see Wiring.
+The HTML extraction and the display component are connected to the mailbox API and the mail page.
 
 ## Tasks
 
@@ -15,8 +15,14 @@ The standalone pieces (HTML extraction and the display component) are built and 
   - decode base64url as `body_text` does: valid UTF-8 is used as is; otherwise use the charset declared in the part's `Content-Type`; otherwise replace the undecodable bytes
   - malformed or empty data counts as no HTML and never raises
   - the returned HTML is not sanitized
+- Embedded images, `backend/app/services/inline_images.py`:
+  - `inline_images(payload, html, load_attachment)` maps each Content-ID the HTML refers to (`cid:`) onto a `data:` address
+  - only PNG, JPEG, GIF, and WebP; never SVG, other attachments, or images of an attached email
+  - at most 20 images and 15 MB per message, loaded in parallel
+  - an image that fails or exceeds the limits is left out and the message still opens
 - Display, `frontend/src/components/MessageBody.tsx` and `MessageBody.css`:
-  - props are `html: string | null` and `text: string`; without HTML, show the text as today
+  - props are `html: string | null`, `images: Record<string, string>`, and `text: string`; without HTML, show the text as today
+  - replace `cid:` addresses in `src` and `background` with the matching embedded image, shown without `Load images`
   - show HTML in an `<iframe srcDoc>` with `sandbox="allow-popups allow-popups-to-escape-sandbox"`; never add `allow-scripts`, `allow-same-origin`, `allow-forms`, or `allow-top-navigation`
   - put a Content Security Policy before any email markup: `default-src 'none'`, inline styles only, `data:` images only, no form targets, no base URL
   - before display, remove elements the policy does not fully cover (such as `meta`, `link`, `base`, `svg`) and rewrite links
@@ -35,9 +41,12 @@ The standalone pieces (HTML extraction and the display component) are built and 
 - The frame has no access to the app's origin (`allow-same-origin` is left out), so the app cannot measure the email's height. The frame has a fixed height (`65svh`, at least `320px`) and scrolls inside.
 - `http` images are not loaded, because an email could otherwise send requests to the local backend (`http://127.0.0.1:8000`) or to devices on the home network.
 
+- Embedded `cid:` images are shown (decided by the user after live campus announcements turned out to contain nothing else). They are part of reading the email, so this does not change that downloading and managing attachments is out of scope.
+
 ## Known Gaps
 
-- Inline `cid:` images show as broken images with their alt text. Gmail delivers them as attachment parts that need a separate `attachments.get` call, and attachments are out of scope.
+- A `cid:` image used in CSS (`url(cid:...)`) is not shown.
+- Embedded images are loaded again each time the message opens, and the message appears only when they are ready.
 - A message with several HTML parts (for example text split around an attachment) shows only the first, as plain text does today.
 - A plain-text message with a separate HTML part, such as a mailing list footer, shows only the HTML part.
 - If the message's only remote images are `http`, they show as broken images and no notice appears.
@@ -49,7 +58,6 @@ The context files do not define these. The conservative choice in brackets is wh
 - Should remote images be blocked by default? `project-overview.md` only says "open and read email content". (Blocked, per message.)
 - Should there be a remembered choice, such as always loading images from a sender? (No; it would need storage.)
 - Should `http` images load, perhaps by upgrading their address to `https`? (No.)
-- Should inline `cid:` images be supported? Is fetching them part of "downloading or managing attachments", which is out of scope? (Not supported.)
 - Should `mailto:` links open the computer's mail program? Sending mail is out of scope. (No.)
 - Should the frame grow to the email's full height so only one area scrolls, as `ui-context.md` describes? This needs `allow-same-origin`, still without scripts, which removes one layer of isolation. (Fixed height.)
 - Should the user be able to switch an HTML message to plain text? (No.)
@@ -57,7 +65,7 @@ The context files do not define these. The conservative choice in brackets is wh
 
 ## Out of Scope
 
-- Downloading, listing, or previewing attachments.
+- Downloading, listing, or previewing attachments, other than images embedded in the email text.
 - An image proxy on the backend.
 - Storing message bodies in SQLite.
 - Threads, replying, and the sample page.
@@ -68,12 +76,13 @@ The context files do not define these. The conservative choice in brackets is wh
 - Scripts, event handlers, and `javascript:` links in an email do not run.
 - An email cannot submit a form, navigate the app, or reach the app page.
 - Opening a message makes no remote request; `Load images` loads `https` images for that message only.
+- Embedded images show without `Load images`; a failed image does not stop the message from opening.
 - A link opens in a new tab that has no access to the app tab.
 - Backend tests pass; `npm run lint` and `npm run build` pass.
 
 ## Wiring
 
-To do after feature 16, which changes the same files:
+Done after feature 16:
 
 1. `backend/app/schemas/mailbox.py`: add `html: str | None = None` to `MessageDetail`.
 2. `backend/app/services/gmail_inbox.py`: add `"html": html_body(data.get("payload"))` to the result of `read_message`.

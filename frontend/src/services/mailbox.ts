@@ -18,6 +18,11 @@ function isMessage(value: unknown): value is MailMessage {
     Array.isArray(value.label_ids) && value.label_ids.every((id: unknown) => typeof id === 'string')
 }
 
+function isImageMap(value: unknown): value is Record<string, string> {
+  return isRecord(value) && Object.values(value).every((address) =>
+    typeof address === 'string' && address.startsWith('data:image/'))
+}
+
 async function request(path: string, signal?: AbortSignal, body?: object, method?: 'PATCH' | 'POST' | 'DELETE'): Promise<unknown> {
   let response: Response
   try {
@@ -92,10 +97,13 @@ export async function fetchMessage(messageId: string, account: string, signal?: 
   const data = await request(
     `/api/messages/${encodeURIComponent(messageId)}?account=${encodeURIComponent(account)}`, signal)
   const body = isRecord(data) ? data.body : undefined
-  if (!isMessage(data) || typeof body !== 'string') {
+  const html = isRecord(data) ? data.html : undefined
+  const images = isRecord(data) ? data.inline_images : undefined
+  if (!isMessage(data) || typeof body !== 'string' || !(html === null || typeof html === 'string') ||
+    !isImageMap(images)) {
     throw new Error('The mail backend returned invalid message data.')
   }
-  return { ...data, body }
+  return { ...data, body, html, inline_images: images }
 }
 
 export async function setMessageLabel(

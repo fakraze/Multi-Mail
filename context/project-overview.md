@@ -64,7 +64,7 @@ Multi mail is a interface that user can check and manage their mail from multipl
 - Sort emails chronologically.
 - Show the source Gmail account for each email.
 - Search emails across multiple selected Gmail accounts.
-- Open and read email content.
+- Open and read email content, including images embedded in the email itself.
 - Star and unstar emails with changes synchronized to Gmail.
 - Add and remove Gmail labels with changes synchronized to Gmail.
 - Store connected account information and OAuth credentials locally.
@@ -74,7 +74,7 @@ Multi mail is a interface that user can check and manage their mail from multipl
 
 - Sending, replying to, or forwarding emails.
 - Managing drafts, sent mail, spam, trash, or scheduled emails.
-- Downloading or managing attachments.
+- Downloading or managing attachments. Images that an email shows inside its own text are part of reading it, not attachments.
 - Email push notifications or real-time background synchronization.
 - Permanently copying the full Gmail mailbox into the application's database.
 - Advanced local full-text search or external search engines such as Elasticsearch.

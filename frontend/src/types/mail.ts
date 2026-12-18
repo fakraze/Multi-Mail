@@ -36,7 +36,11 @@ export type MailboxResults = {
   failures: { account: string; message: string }[]
 }
 
-export type MessageDetail = MailMessage & { body: string }
+/**
+ * `html` is untrusted email markup; show it only through `MessageBody`.
+ * `inline_images` maps the Content-IDs it refers to onto `data:` image addresses.
+ */
+export type MessageDetail = MailMessage & { body: string; html: string | null; inline_images: Record<string, string> }
 
 export type MessageLabels = Pick<MailMessage, 'id' | 'account' | 'label_ids' | 'starred'>
 

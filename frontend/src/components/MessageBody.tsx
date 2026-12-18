@@ -16,6 +16,20 @@ function webLink(href: string | null) {
   return url && (url.protocol === 'https:' || url.protocol === 'http:') ? url.href : null
 }
 
+/** The embedded image a `cid:` address refers to, or null when it was not delivered. */
+function embeddedImage(address: string | null, images: Record<string, string>) {
+  const reference = /^\s*cid:(.*?)\s*$/i.exec(address ?? '')?.[1]
+  if (!reference) return null
+  let decoded = reference
+  try {
+    decoded = decodeURIComponent(reference)
+  } catch {
+    // Not percent-encoded: use the reference as written.
+  }
+  const id = [reference, decoded].find((name) => Object.hasOwn(images, name))
+  return id === undefined ? null : images[id]
+}
+
 function hasRemoteImages(email: Document) {
   return [...email.querySelectorAll('[src], [srcset], [background], [poster], [style], style')].some(
     (element) =>
@@ -27,7 +41,7 @@ function hasRemoteImages(email: Document) {
 
 // The sandbox and the CSP are the security boundary. This pass only covers what they do not:
 // where links open, and markup that contacts a server without being an image or a script.
-function prepareEmail(html: string) {
+function prepareEmail(html: string, images: Record<string, string>) {
   const email = new DOMParser().parseFromString(html, 'text/html')
   email.querySelectorAll(REMOVED_ELEMENTS).forEach((element) => element.remove())
   email.querySelectorAll('a, area').forEach((link) => {
@@ -37,6 +51,12 @@ function prepareEmail(html: string) {
       link.setAttribute('href', href)
       link.setAttribute('target', '_blank')
       link.setAttribute('rel', 'noopener noreferrer')
+    }
+  })
+  email.querySelectorAll('[src], [background]').forEach((element) => {
+    for (const name of ['src', 'background']) {
+      const image = embeddedImage(element.getAttribute(name), images)
+      if (image) element.setAttribute(name, image)
     }
   })
   return { remoteImages: hasRemoteImages(email), markup: email.documentElement.outerHTML }
@@ -59,9 +79,9 @@ function frameDocument(markup: string, loadImages: boolean) {
 ${markup}`
 }
 
-function HtmlMessage({ html }: { html: string }) {
+function HtmlMessage({ html, images }: { html: string; images: Record<string, string> }) {
   const [loadImages, setLoadImages] = useState(false)
-  const { remoteImages, markup } = useMemo(() => prepareEmail(html), [html])
+  const { remoteImages, markup } = useMemo(() => prepareEmail(html, images), [html, images])
 
   return (
     <div className="message-html">
@@ -85,10 +105,12 @@ function HtmlMessage({ html }: { html: string }) {
   )
 }
 
-function MessageBody({ html, text }: { html: string | null; text: string }) {
+type MessageBodyProps = { html: string | null; images: Record<string, string>; text: string }
+
+function MessageBody({ html, images, text }: MessageBodyProps) {
   // Keyed by content so that loading remote images never carries over to another message.
   return html
-    ? <HtmlMessage key={html} html={html} />
+    ? <HtmlMessage key={html} html={html} images={images} />
     : <pre className="message-text">{text}</pre>
 }
 

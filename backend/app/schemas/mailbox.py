@@ -36,6 +36,8 @@ class Mailbox(BaseModel):
 
 class MessageDetail(MessageSummary):
     body: str
+    html: str | None = None
+    inline_images: dict[str, str] = {}
 
 
 class LabelChange(BaseModel):

@@ -21,6 +21,8 @@ from app.services.gmail_access import (
     load_local_tokens,
     refresh_access_token,
 )
+from app.services.inline_images import inline_images
+from app.services.message_html import html_body
 
 GMAIL_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages"
 LABELS_URL = "https://gmail.googleapis.com/gmail/v1/users/me/labels"
@@ -287,4 +289,11 @@ def read_message(message_id: str, account: str | None = None) -> dict[str, objec
     client = GmailClient(account)
     account = confirmed_address(client, account)
     data = client.get_json(f"{GMAIL_URL}/{quote(message_id)}?format=full")
-    return {**summary(data, account), "body": body_text(data.get("payload")) or str(data.get("snippet", ""))}
+    payload = data.get("payload")
+    html = html_body(payload)
+
+    def load_attachment(attachment_id: str) -> dict[str, object]:
+        return client.get_json(f"{GMAIL_URL}/{quote(message_id)}/attachments/{quote(attachment_id, safe='')}")
+
+    return {**summary(data, account), "body": body_text(payload) or str(data.get("snippet", "")), "html": html,
+            "inline_images": inline_images(payload, html, load_attachment)}
