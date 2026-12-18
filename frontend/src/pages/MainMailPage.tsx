@@ -365,17 +365,18 @@ function MainMailPage({ onConnect, onAllDisconnected }: { onConnect: () => void;
         queue.base = await setMessageLabel(id, account, change.labelId, change.present)
         success = true
       } catch (cause) {
-        // A request can fail after Gmail applied it. Read Gmail once before rolling back.
+        // A request can fail after Gmail applied it. Read Gmail once; its state decides the outcome.
         try {
           const current = await fetchMessage(id, account)
           if (current.account === account) {
             queue.base = { id: current.id, account: current.account,
               label_ids: current.label_ids, starred: current.starred }
+            success = current.label_ids.includes(change.labelId) === change.present
           }
         } catch {
           // Keep the last confirmed state until a later sync.
         }
-        setError(cause instanceof Error ? cause.message : 'Could not change the Gmail label.')
+        if (!success) setError(cause instanceof Error ? cause.message : 'Could not change the Gmail label.')
       }
       queue.pending.shift()
       labelRevision.current += 1
