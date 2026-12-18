@@ -1,4 +1,4 @@
-import type { Mailbox, MailLabel, MailMessage } from '@/types/mail'
+import type { Mailbox, MailLabel, MailMessage, MergedLabel } from '@/types/mail'
 
 /** One Gmail page per account always holds the newest messages of a merged list up to this length. */
 export const MERGED_LIMIT = 50
@@ -20,9 +20,24 @@ export function hasOlderMail(mailboxes: Mailbox[]): boolean {
     mailboxes.reduce((total, mailbox) => total + mailbox.messages.length, 0) > MERGED_LIMIT
 }
 
-/** User labels exist in one account only, so a mixed selection can share just the system labels. */
-export function bulkEditableLabels(messages: MailMessage[], labels: Record<string, MailLabel[]>): MailLabel[] {
+/** Labels of the given accounts, with the same name in several accounts shown as one. */
+export function mergeLabels(accounts: string[], labels: Record<string, MailLabel[]>): MergedLabel[] {
+  const merged = new Map<string, MergedLabel>()
+  for (const account of accounts) {
+    for (const { id, name, kind } of labels[account] ?? []) {
+      const key = `${kind}:${name}`
+      const label = merged.get(key) ?? { name, kind, ids: {} }
+      label.ids[account] = id
+      merged.set(key, label)
+    }
+  }
+  return [...merged.values()].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** A bulk change needs the label in the account of every selected message. */
+export function bulkEditableLabels(messages: MailMessage[], labels: Record<string, MailLabel[]>): MergedLabel[] {
   const accounts = [...new Set(messages.map((item) => item.account))]
-  const editable = (labels[accounts[0]] ?? []).filter((label) => label.modifiable)
-  return accounts.length > 1 ? editable.filter((label) => label.kind === 'system') : editable
+  const editable = Object.fromEntries(accounts.map((account) =>
+    [account, (labels[account] ?? []).filter((label) => label.modifiable)]))
+  return mergeLabels(accounts, editable).filter((label) => accounts.every((account) => account in label.ids))
 }

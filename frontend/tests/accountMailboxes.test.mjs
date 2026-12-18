@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { bulkEditableLabels, hasOlderMail, mergeNewest, messageKey } from '../src/lib/accountMailboxes.ts'
+import { bulkEditableLabels, hasOlderMail, mergeLabels, mergeNewest, messageKey } from '../src/lib/accountMailboxes.ts'
 
 const mail = (account, id, received_at) => ({ account, id, received_at })
 const mailbox = (account, messages, next_page_token = null) => ({ account, labels: [], messages, next_page_token })
@@ -32,14 +32,29 @@ test('leaves one account unchanged and reports older mail only when there is som
   assert.equal(hasOlderMail([single, mailbox('two', [], 'next')]), true)
 })
 
-test('offers user labels only when every selected message is from one account', () => {
-  const important = { id: 'IMPORTANT', kind: 'system', modifiable: true }
+const important = { id: 'IMPORTANT', name: 'Important', kind: 'system', modifiable: true }
+const userLabel = (id, name) => ({ id, name, kind: 'user', modifiable: true })
+
+test('shows labels with the same name as one and keeps the ID of each account', () => {
   const labels = {
-    one: [important, { id: 'Label_1', kind: 'user', modifiable: true }],
-    two: [important, { id: 'Label_1', kind: 'user', modifiable: true }],
+    one: [userLabel('Label_1', 'Work'), userLabel('Label_2', 'Home')],
+    two: [userLabel('Label_1', 'School'), userLabel('Label_9', 'Work')],
+    hidden: [userLabel('Label_5', 'Work')],
   }
-  const ids = (messages) => bulkEditableLabels(messages, labels).map((label) => label.id)
-  assert.deepEqual(ids([mail('one', 'a'), mail('one', 'b')]), ['IMPORTANT', 'Label_1'])
-  assert.deepEqual(ids([mail('one', 'a'), mail('two', 'a')]), ['IMPORTANT'])
-  assert.deepEqual(ids([]), [])
+  assert.deepEqual(mergeLabels(['one', 'two', 'unknown'], labels), [
+    { name: 'Home', kind: 'user', ids: { one: 'Label_2' } },
+    { name: 'School', kind: 'user', ids: { two: 'Label_1' } },
+    { name: 'Work', kind: 'user', ids: { one: 'Label_1', two: 'Label_9' } },
+  ])
+})
+
+test('offers bulk labels that exist in the account of every selected message', () => {
+  const labels = {
+    one: [important, userLabel('Label_1', 'Home'), userLabel('Label_2', 'Work')],
+    two: [important, userLabel('Label_1', 'School'), userLabel('Label_9', 'Work')],
+  }
+  const names = (messages) => bulkEditableLabels(messages, labels).map((label) => label.name)
+  assert.deepEqual(names([mail('one', 'a'), mail('one', 'b')]), ['Home', 'Important', 'Work'])
+  assert.deepEqual(names([mail('one', 'a'), mail('two', 'a')]), ['Important', 'Work'])
+  assert.deepEqual(names([]), [])
 })

@@ -114,6 +114,16 @@ class DisconnectAccountTests(unittest.TestCase):
         self.assertEqual(raised.exception.detail, "Could not disconnect the Gmail account.")
         revoke.assert_not_called()
 
+    def test_unreadable_account_list_after_removal_is_still_a_success(self) -> None:
+        self.connect("one@example.com", OAuthTokens("one-access", "one-refresh"))
+        self.connect("two@example.com", OAuthTokens("two-access", "two-refresh"))
+        with patch("app.api.accounts.stored_account_addresses", side_effect=SQLAlchemyError("private-detail")):
+            result, revoke = self.disconnect("one@example.com")
+        self.assertEqual(result, {"disconnected": "one@example.com", "revoked": True,
+                                  "current": None, "accounts": None})
+        revoke.assert_called_once_with("one-refresh")
+        self.assertEqual(self.counts(), (1, 1, 1))
+
     def test_revoke_token_reports_google_confirmation(self) -> None:
         response = MagicMock(status=200)
         response.__enter__.return_value = response

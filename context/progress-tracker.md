@@ -60,6 +60,8 @@ Update this file after every meaningful implementation change.
 
 **Lost-reply outcome:** When a star or label request fails but the follow-up Gmail read shows the requested state, the change now counts as successful and shows no error, for single and bulk actions. Real failures and failed re-reads still show an error. Checked in headless Chromium with simulated responses; frontend lint, seven frontend tests, and production build passed. No automated regression test was added because the page has no component test setup.
 
+**16b/19b-selection-labels-scrolling:** Resolved four open questions. The account selection survives a page reload (browser `localStorage`). Labels with the same name in several accounts are shown, opened, bulk-applied, and deleted as one. An opened email has one scrollbar because its frame is as tall as the email; this needs `allow-same-origin`, with scripts still blocked. Disconnect reports success when the account was removed but the remaining list cannot be read. All 90 backend tests, ten frontend tests, lint, and production build passed. Checked in headless Chromium with simulated accounts and mail, including hostile HTML and a partly failed label deletion. Not checked with live Gmail or in other browsers.
+
 ## In Progress
 
 - None.
@@ -79,12 +81,12 @@ Update this file after every meaningful implementation change.
 - ~~14: Non-current accounts are listed without the include checkbox or Disconnect placeholder. Account selection and feature 15 should decide their controls.~~ Resolved in feature 15 for Disconnect: every row has it. The include checkbox on non-current rows remains for account selection.
 - ~~14: If `GET /api/accounts` fails, should a list failure be reported to the user?~~ Resolved in feature 16: the page shows the error.
 
-- 15: Disconnect does not trigger a Gmail sync for the accounts still shown; their Inbox loads from cache when present (possibly stale until the next one-minute sync or Refresh). Should it force a sync? (Conservative: no extra Gmail call.)
-- 16: Should the account selection be remembered after a page reload? (Conservative: not stored; all accounts are active again.)
-- 16: Should labels with the same name in several accounts be shown as one? (Conservative: listed separately with the account name.)
-- 15: If the account list read fails after a successful removal, the route returns `500` although the account is gone; a retry then returns `404`. Should the route instead return success with an unknown list?
+- ~~15: Should Disconnect force a sync of the accounts still shown?~~ Resolved by the user: no; the one-minute sync or Refresh updates them.
+- ~~16: Should the account selection be remembered after a page reload?~~ Resolved by the user: yes.
+- ~~16: Should labels with the same name in several accounts be shown as one?~~ Resolved by the user: yes.
+- ~~15: Should Disconnect return success when the account was removed but the list cannot be read?~~ Resolved by the user: yes.
 - ~~19: Should inline `cid:` images be shown?~~ Resolved by the user: they are shown; other attachments stay out of scope.
-- 19: Should the message frame grow to the full height of the email? On common window sizes both the page and the frame scroll. This needs `allow-same-origin`, which removes one layer of isolation. (Conservative: fixed height.)
+- ~~19: Should the message frame grow to the full height of the email?~~ Resolved by the user: yes, accepting `allow-same-origin`.
 
 ## Architecture Decisions
 

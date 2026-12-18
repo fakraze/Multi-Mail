@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ImageOff } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -75,8 +75,76 @@ function frameDocument(markup: string, loadImages: boolean) {
 <meta http-equiv="Content-Security-Policy" content="${policy}">
 <meta http-equiv="x-dns-prefetch-control" content="off">
 <meta name="referrer" content="no-referrer">
-<style>body { margin: 0; font: 14px/1.45 Arial, Roboto, system-ui, sans-serif; overflow-wrap: anywhere; }</style>
+<style>html, body { height: auto !important; min-height: 0 !important; } body { margin: 0; font: 14px/1.45 Arial, Roboto, system-ui, sans-serif; overflow-wrap: anywhere; }</style>
 ${markup}`
+}
+
+function fitToEmail(frame: HTMLIFrameElement) {
+  const email = frame.contentDocument
+  if (!email?.body) return
+  const root = email.documentElement
+  const height = Math.ceil(Math.max(root.getBoundingClientRect().height, email.body.scrollHeight))
+  frame.style.height = `${height}px`
+  // An email wider than the page gets a horizontal scrollbar, which takes up height as well.
+  const scrollbar = frame.clientHeight - root.clientHeight
+  if (scrollbar > 0) frame.style.height = `${height + scrollbar}px`
+}
+
+/**
+ * Keep the frame as tall as its email, so that only the page around it scrolls.
+ * It is measured when content arrives or the width changes, never because its own height changed:
+ * an email sized in `vh` would otherwise grow without end.
+ */
+function useEmailHeight() {
+  const frameRef = useRef<HTMLIFrameElement>(null)
+
+  useEffect(() => {
+    const frame = frameRef.current
+    if (!frame) return
+    const fit = () => fitToEmail(frame)
+    let email: Document | null = null
+    // The text is ready long before slow remote images, which are what the frame's load event waits for.
+    const waiting = window.setInterval(() => {
+      const current = frame.contentDocument
+      if (current?.URL !== 'about:srcdoc' || current.readyState === 'loading') return
+      window.clearInterval(waiting)
+      email = current
+      email.addEventListener('load', fit, true)
+      fit()
+    }, 50)
+    let width = frame.clientWidth
+    const resize = new ResizeObserver(() => {
+      if (frame.clientWidth === width) return
+      width = frame.clientWidth
+      fit()
+    })
+    resize.observe(frame)
+    frame.addEventListener('load', fit)
+    return () => {
+      window.clearInterval(waiting)
+      resize.disconnect()
+      frame.removeEventListener('load', fit)
+      email?.removeEventListener('load', fit, true)
+    }
+  }, [])
+
+  return frameRef
+}
+
+function EmailFrame({ document }: { document: string }) {
+  const frameRef = useEmailHeight()
+  // `allow-same-origin` only lets the app measure the email. Never add `allow-scripts` next to it:
+  // together they would let an email act as the app.
+  return (
+    <iframe
+      ref={frameRef}
+      className="message-frame"
+      title="Message content"
+      sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+      referrerPolicy="no-referrer"
+      srcDoc={document}
+    />
+  )
 }
 
 function HtmlMessage({ html, images }: { html: string; images: Record<string, string> }) {
@@ -93,14 +161,7 @@ function HtmlMessage({ html, images }: { html: string; images: Record<string, st
         </div>
       )}
       {/* A new key replaces the frame instead of adding an entry to the browser history. */}
-      <iframe
-        key={String(loadImages)}
-        className="message-frame"
-        title="Message content"
-        sandbox="allow-popups allow-popups-to-escape-sandbox"
-        referrerPolicy="no-referrer"
-        srcDoc={frameDocument(markup, loadImages)}
-      />
+      <EmailFrame key={String(loadImages)} document={frameDocument(markup, loadImages)} />
     </div>
   )
 }

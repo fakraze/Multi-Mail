@@ -24,8 +24,16 @@ export type Mailbox = {
   next_page_token: string | null
 }
 
-/** What to list in each active account; a search replaces the label filter. */
-export type MailView = {
+/** One label name across accounts. Gmail label IDs differ per account, so `ids` is keyed by account. */
+export type MergedLabel = {
+  name: string
+  kind: MailLabel['kind']
+  ids: Record<string, string>
+}
+
+/** What to list in one account; a search replaces the label filter. */
+export type MailRequest = {
+  account: string
   labelId?: string
   query?: string
   pageToken?: string
@@ -49,7 +57,10 @@ export type ConnectedAccounts = {
   accounts: string[]
 }
 
-export type DisconnectedAccount = ConnectedAccounts & {
+/** `accounts` is null when the account was removed but the remaining ones could not be read. */
+export type DisconnectedAccount = {
   disconnected: string
   revoked: boolean
+  current: string | null
+  accounts: string[] | null
 }

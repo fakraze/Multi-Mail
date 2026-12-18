@@ -1,4 +1,4 @@
-import type { ConnectedAccounts, DisconnectedAccount, Mailbox, MailboxResults, MailLabel, MailMessage, MailView, MessageDetail, MessageLabels } from '@/types/mail'
+import type { ConnectedAccounts, DisconnectedAccount, Mailbox, MailboxResults, MailLabel, MailMessage, MailRequest, MessageDetail, MessageLabels } from '@/types/mail'
 
 const backendBaseUrl = (import.meta.env.VITE_BACKEND_URL || 'http://127.0.0.1:8000').replace(/\/$/, '')
 
@@ -44,18 +44,18 @@ async function request(path: string, signal?: AbortSignal, body?: object, method
   return data
 }
 
-function viewParams(view: MailView, account?: string): string {
+function viewParams(view: Partial<MailRequest>): string {
   const params = new URLSearchParams()
-  if (account !== undefined) params.set('account', account)
+  if (view.account !== undefined) params.set('account', view.account)
   if (view.query !== undefined) params.set('q', view.query)
   else if (view.labelId) params.set('label_id', view.labelId)
   if (view.pageToken !== undefined) params.set('page_token', view.pageToken)
   return params.size ? `?${params.toString()}` : ''
 }
 
-async function fetchMailbox(view: MailView, account?: string, signal?: AbortSignal): Promise<Mailbox> {
-  const data = await request(`/api/mailbox${viewParams(view, account)}`, signal)
-  if (!isRecord(data) || typeof data.account !== 'string' || (account !== undefined && data.account !== account) ||
+async function fetchMailbox(view: Partial<MailRequest>, signal?: AbortSignal): Promise<Mailbox> {
+  const data = await request(`/api/mailbox${viewParams(view)}`, signal)
+  if (!isRecord(data) || typeof data.account !== 'string' || (view.account !== undefined && data.account !== view.account) ||
     !Array.isArray(data.labels) || !data.labels.every((label: unknown) =>
       isRecord(label) && typeof label.id === 'string' && typeof label.name === 'string' &&
       (label.kind === 'user' || label.kind === 'system') &&
@@ -68,28 +68,28 @@ async function fetchMailbox(view: MailView, account?: string, signal?: AbortSign
 }
 
 /** Load one view for each account. One account's failure does not discard the others. */
-async function forEachAccount(accounts: string[], load: (account: string) => Promise<Mailbox>): Promise<MailboxResults> {
-  const results = await Promise.allSettled(accounts.map(load))
+async function forEachAccount(requests: MailRequest[], load: (view: MailRequest) => Promise<Mailbox>): Promise<MailboxResults> {
+  const results = await Promise.allSettled(requests.map(load))
   const loaded: Mailbox[] = []
   const failures: MailboxResults['failures'] = []
   results.forEach((result, index) => {
     if (result.status === 'fulfilled') loaded.push(result.value)
     else failures.push({
-      account: accounts[index],
+      account: requests[index].account,
       message: result.reason instanceof Error ? result.reason.message : 'Could not load Gmail.',
     })
   })
   return { loaded, failures }
 }
 
-export function fetchMailboxes(accounts: string[], view: MailView, signal?: AbortSignal): Promise<MailboxResults> {
-  return forEachAccount(accounts, (account) => fetchMailbox(view, account, signal))
+export function fetchMailboxes(requests: MailRequest[], signal?: AbortSignal): Promise<MailboxResults> {
+  return forEachAccount(requests, (view) => fetchMailbox(view, signal))
 }
 
-export function syncMailboxes(accounts: string[], view: MailView): Promise<MailboxResults> {
-  return forEachAccount(accounts, async (account) => {
-    await request(`/api/mailbox/sync${viewParams(view, account)}`, undefined, undefined, 'POST')
-    return fetchMailbox(view, account)
+export function syncMailboxes(requests: MailRequest[]): Promise<MailboxResults> {
+  return forEachAccount(requests, async (view) => {
+    await request(`/api/mailbox/sync${viewParams(view)}`, undefined, undefined, 'POST')
+    return fetchMailbox(view)
   })
 }
 
@@ -145,14 +145,15 @@ async function fetchConnectedAccounts(signal?: AbortSignal): Promise<ConnectedAc
 export async function connectedAddresses(signal?: AbortSignal): Promise<string[]> {
   const { accounts } = await fetchConnectedAccounts(signal)
   // With nothing stored, a mailbox read imports a legacy local grant or explains how to connect.
-  return accounts.length > 0 ? accounts : [(await fetchMailbox({}, undefined, signal)).account]
+  return accounts.length > 0 ? accounts : [(await fetchMailbox({}, signal)).account]
 }
 
 export async function disconnectAccount(account: string): Promise<DisconnectedAccount> {
   const data = await request(`/api/accounts/${encodeURIComponent(account)}`, undefined, undefined, 'DELETE')
   if (!isRecord(data) || data.disconnected !== account || typeof data.revoked !== 'boolean' ||
     !(data.current === null || typeof data.current === 'string') ||
-    !Array.isArray(data.accounts) || !data.accounts.every((item: unknown) => typeof item === 'string')) {
+    !(data.accounts === null ||
+      (Array.isArray(data.accounts) && data.accounts.every((item: unknown) => typeof item === 'string')))) {
     throw new Error('The mail backend returned invalid account data.')
   }
   return { disconnected: account, revoked: data.revoked, current: data.current, accounts: data.accounts }

@@ -6,6 +6,10 @@ class ConnectedAccounts(BaseModel):
     accounts: list[str]
 
 
-class DisconnectedAccount(ConnectedAccounts):
+class DisconnectedAccount(BaseModel):
+    """`accounts` is null when the account was removed but the remaining ones could not be read."""
+
     disconnected: str
     revoked: bool
+    current: str | None
+    accounts: list[str] | None
